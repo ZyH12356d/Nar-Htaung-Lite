@@ -12,6 +12,15 @@ with an in-memory HTTP handler and a dedicated simulated UI thread. It checks th
 network work leaves the UI responsive, status updates return to the UI thread, and repeated
 clicks cannot start overlapping downloads. No phone or live YouTube requests are required.
 
+Audio storage checks compare a synthetic AAC fixture's encoded media payload before and after
+the production metadata writer, bound embedded artwork, preserve title/artist tags and audio
+properties, and verify that storage savings never select a lower-bitrate M4A stream. See
+[AudioQualityAndStorage.md](../../docs/AudioQualityAndStorage.md) for the quality and size limits.
+
+Search checks cover automatic search after a short typing pause, immediate manual submission,
+clearing pending or active searches, stale pagination results, and cancellation when leaving
+the page. They compile the production search code with offline HTTP and iterator fixtures.
+
 Artwork checks cover missing high-resolution images, incorrect HTTP content types,
 HTML error responses, oversized files, cover cache persistence, and recovery of older downloads.
 
@@ -49,3 +58,6 @@ excluded from persisted records and reloaded catalog objects. The tests use a sm
 image processor substitute; Android builds exercise the native resizing code.
 
 Storage and manual device verification are described in [LibraryStorage.md](../../docs/LibraryStorage.md).
+Release-update checks also cover retaining existing SQLite libraries and audio, restored legacy
+and SQLite paths, collection membership, failed path repairs, and refusing newer schemas without
+resetting saved data. See [AndroidUpdates.md](../../docs/AndroidUpdates.md) for APK update steps.

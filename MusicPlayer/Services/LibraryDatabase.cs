@@ -66,14 +66,21 @@ public sealed class LibraryDatabase(string root)
         }
         using (var cleanup = db.BeginTransaction())
         {
+            // Restores can retain old absolute paths. Repair them before removing missing records.
+            foreach (var song in songs)
+            {
+                var audio = ResolveAudioPath(song.FilePath);
+                var cover = ResolveArtworkPath(song.ThumbnailPath);
+                if (audio == song.FilePath && cover == song.ThumbnailPath) continue;
+                Execute(db, cleanup, "UPDATE Songs SET FilePath=$path,ThumbnailPath=$cover WHERE Id=$id",
+                    ("$path", audio), ("$cover", cover), ("$id", song.Id));
+                song.FilePath = audio;
+                song.ThumbnailPath = cover;
+            }
             foreach (var song in songs.Where(s => !File.Exists(s.FilePath)))
             {
                 // Recover a deletion interrupted before its database commit.
-                var directory = Path.GetDirectoryName(song.FilePath);
-                if (directory is null || !Directory.Exists(directory)) continue;
-                var prefix = song.FilePath + ".delete-";
-                var staged = Directory.EnumerateFiles(directory, Path.GetFileName(song.FilePath) + ".delete-*")
-                    .FirstOrDefault(path => path.StartsWith(prefix, StringComparison.Ordinal) && Guid.TryParseExact(path[prefix.Length..], "N", out _));
+                var staged = FindStagedDeletion(song.FilePath);
                 if (staged is not null) File.Move(staged, song.FilePath);
             }
             foreach (var missing in songs.Where(s => !File.Exists(s.FilePath)).ToList())
@@ -174,7 +181,10 @@ public sealed class LibraryDatabase(string root)
                 var paths = new HashSet<string>(StringComparer.Ordinal);
                 await foreach (var song in JsonSerializer.DeserializeAsyncEnumerable(stream, LibraryJsonContext.Default.Song))
                 {
-                    if (song is null || string.IsNullOrEmpty(song.FilePath) || !File.Exists(song.FilePath) || !paths.Add(song.FilePath)) continue;
+                    if (song is null || string.IsNullOrWhiteSpace(song.FilePath)) continue;
+                    song.FilePath = ResolveAudioPath(song.FilePath);
+                    song.ThumbnailPath = ResolveArtworkPath(song.ThumbnailPath);
+                    if (!File.Exists(song.FilePath) || !paths.Add(song.FilePath)) continue;
                     song.AddedAtUtcTicks = song.AddedAtUtcTicks > 0 ? song.AddedAtUtcTicks : now - ordinal++;
                     await PrepareSongAsync(song);
                     SaveSong(db, transaction, song);
@@ -221,6 +231,31 @@ public sealed class LibraryDatabase(string root)
         song.ThumbnailDataUrl = "";
     }
 
+    private string ResolveAudioPath(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || File.Exists(path)) return path;
+        var restored = Path.Combine(root, Path.GetFileName(path));
+        return File.Exists(restored) || FindStagedDeletion(restored) is not null ? restored : path;
+    }
+
+    private string ResolveArtworkPath(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return "";
+        if (ArtworkFiles.IsManagedPath(root, path) && File.Exists(path)) return path;
+        var name = Path.GetFileName(path);
+        var restored = Path.Combine(ArtworkFiles.DirectoryPath(root), name);
+        return ArtworkFiles.IsFileName(name) && File.Exists(restored) ? restored : path;
+    }
+
+    private static string? FindStagedDeletion(string path)
+    {
+        var directory = Path.GetDirectoryName(path);
+        if (directory is null || !Directory.Exists(directory)) return null;
+        var prefix = path + ".delete-";
+        return Directory.EnumerateFiles(directory, Path.GetFileName(path) + ".delete-*")
+            .FirstOrDefault(staged => staged.StartsWith(prefix, StringComparison.Ordinal) && Guid.TryParseExact(staged[prefix.Length..], "N", out _));
+    }
+
     private void ImportCollections(SqliteConnection db)
     {
         var file = Path.Combine(root, "collections.json");
@@ -236,7 +271,8 @@ public sealed class LibraryDatabase(string root)
                 ("$id", collection.Id), ("$name", collection.Name), ("$key", collection.Name.ToUpperInvariant()), ("$date", DateTime.UtcNow.Ticks));
             // A duplicate legacy name may have been ignored by the unique constraint.
             if (Scalar(db, transaction, "SELECT Id FROM Collections WHERE Id=$id", ("$id", collection.Id)) is not null)
-                InsertMemberships(db, transaction, collection.Id, collection.SongPaths ?? new());
+                InsertMemberships(db, transaction, collection.Id,
+                    (collection.SongPaths ?? new()).Where(path => !string.IsNullOrWhiteSpace(path)).Select(ResolveAudioPath));
         }
         SetMarker(db, transaction, "collections_migrated");
         transaction.Commit();

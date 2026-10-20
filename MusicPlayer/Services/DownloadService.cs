@@ -2,7 +2,6 @@ using Microsoft.Extensions.Logging;
 using MusicPlayer.Models;
 using System.Collections.ObjectModel;
 using System.Net;
-using YoutubeExplode.Converter;
 using YoutubeExplode.Exceptions;
 using YoutubeExplode.Search;
 using YoutubeExplode.Videos.Streams;
@@ -16,7 +15,6 @@ namespace MusicPlayer.Services
         private readonly ILogger<DownloadService> _logger;
         private readonly CoverArtService _coverArt;
         private bool _isProcessing;
-        private Task? _ffmpegInitializationTask;
 
         public ObservableCollection<DownloadItem> Downloads { get; } = new();
 
@@ -31,17 +29,6 @@ namespace MusicPlayer.Services
             _libraryService = libraryService;
             _logger = logger;
             _coverArt = coverArt;
-        }
-
-        private async Task InitializeFfmpegAsync()
-        {
-            var ffmpegPath = Path.Combine(FileSystem.AppDataDirectory, "ffmpeg.exe");
-            if (!File.Exists(ffmpegPath))
-            {
-                await Xabe.FFmpeg.Downloader.FFmpegDownloader.GetLatestVersion(
-                    Xabe.FFmpeg.Downloader.FFmpegVersion.Official,
-                    FileSystem.AppDataDirectory);
-            }
         }
 
         public void Enqueue(VideoSearchResult video, IEnumerable<string>? collectionIds = null)
@@ -103,8 +90,6 @@ namespace MusicPlayer.Services
                     item.ErrorMessage = string.Empty;
                 });
 
-                var useConverter = DeviceInfo.Platform == DevicePlatform.WinUI;
-                var extension = useConverter ? ".mp3" : ".m4a";
                 var title = string.Join("_", item.Title.Split(Path.GetInvalidFileNameChars()));
                 title = title.Length > 60 ? title[..60] : title;
                 title = title.Trim().TrimEnd('.');
@@ -113,26 +98,7 @@ namespace MusicPlayer.Services
 
                 // Different videos with the same title must not overwrite each other.
                 var filePath = Path.Combine(FileSystem.AppDataDirectory,
-                    $"{title}-{item.VideoId}-{Guid.NewGuid():N}{extension}");
-
-                var ffmpegPath = Path.Combine(FileSystem.AppDataDirectory, "ffmpeg.exe");
-                if (useConverter)
-                {
-                    stage = "Initializing FFmpeg";
-                    try
-                    {
-                        _ffmpegInitializationTask ??= InitializeFfmpegAsync();
-                        await _ffmpegInitializationTask;
-                    }
-                    catch
-                    {
-                        _ffmpegInitializationTask = null;
-                        throw;
-                    }
-
-                    if (!File.Exists(ffmpegPath))
-                        throw new FileNotFoundException("FFmpeg is required for Windows MP3 conversion.");
-                }
+                    $"{title}-{item.VideoId}-{Guid.NewGuid():N}.m4a");
 
                 var artworkTask = _coverArt.GetAsync(item.VideoId,
                     item.ThumbnailUrls.Count > 0 ? item.ThumbnailUrls : new[] { item.ThumbnailUrl });
@@ -157,42 +123,23 @@ namespace MusicPlayer.Services
                         });
                     });
 
-                    if (useConverter)
-                    {
-                        stage = "Downloading and converting audio";
-                        await MainThread.InvokeOnMainThreadAsync(() => { item.Status = DownloadStatus.Downloading; });
-                        await _youtube.Videos.DownloadAsync(item.VideoId, temporaryPath,
-                            options => options.SetContainer("mp3")
-                                .SetPreset(ConversionPreset.UltraFast)
-                                .SetFFmpegPath(ffmpegPath), progress);
-                    }
-                    else
-                    {
-                        // Resolve inside each attempt, so a retry gets fresh stream URLs.
-                        stage = "Getting audio streams";
-                        var manifest = await _youtube.Videos.Streams.GetManifestAsync(item.VideoId);
-                        var streams = manifest.GetAudioOnlyStreams()
-                            .Where(s => s.Container == Container.Mp4).ToArray();
-                        if (streams.Length == 0)
-                            throw new InvalidOperationException("No downloadable M4A audio stream is available for this video.");
+                    // Resolve inside each attempt, so a retry gets fresh stream URLs.
+                    stage = "Getting audio streams";
+                    var manifest = await _youtube.Videos.Streams.GetManifestAsync(item.VideoId);
+                    var stream = AudioDownloadPolicy.Select(manifest.GetAudioOnlyStreams());
+                    stage = "Downloading audio";
+                    await MainThread.InvokeOnMainThreadAsync(() => { item.Status = DownloadStatus.Downloading; });
+                    await _youtube.Videos.Streams.DownloadAsync(stream, temporaryPath, progress);
 
-                        var stream = streams.GetWithHighestBitrate();
-                        stage = "Downloading audio";
-                        await MainThread.InvokeOnMainThreadAsync(() => { item.Status = DownloadStatus.Downloading; });
-                        await _youtube.Videos.Streams.DownloadAsync(stream, temporaryPath, progress);
-
-                        if (new FileInfo(temporaryPath).Length != stream.Size.Bytes)
-                            throw new HttpRequestException("The audio download ended before the complete file was received.");
-                    }
+                    if (new FileInfo(temporaryPath).Length != stream.Size.Bytes)
+                        throw new HttpRequestException("The audio download ended before the complete file was received.");
 
                     await MainThread.InvokeOnMainThreadAsync(() => { item.Status = DownloadStatus.Processing; });
                     stage = "Saving audio";
                 }, async metadataPath =>
                 {
                     var artwork = await artworkTask;
-                    // MP4 artwork tags support JPEG/PNG. Other images remain available in the UI cache.
-                    var tagArtwork = artwork?.MimeType is "image/jpeg" or "image/png" ? artwork : null;
-                    WriteTags(metadataPath, item.Title, item.Author, tagArtwork?.Bytes, tagArtwork?.MimeType ?? "image/jpeg");
+                    AudioFileMetadata.Write(metadataPath, item.Title, item.Author, artwork);
                 }, (nextAttempt, wait, ex) =>
                 {
                     MainThread.BeginInvokeOnMainThread(() =>
@@ -258,28 +205,6 @@ namespace MusicPlayer.Services
             {
                 await MainThread.InvokeOnMainThreadAsync(() => DownloadsChanged?.Invoke());
             }
-        }
-
-        private static void WriteTags(string path, string title, string author, byte[]? thumbnail, string mimeType)
-        {
-            using var file = TagLib.File.Create(path);
-            file.Tag.Title = title;
-            file.Tag.Performers = new[] { author };
-            file.Tag.AlbumArtists = new[] { author };
-            file.Tag.Album = author;
-            if (thumbnail is not null)
-            {
-                file.Tag.Pictures = new TagLib.IPicture[]
-                {
-                    new TagLib.Picture(new TagLib.ByteVector(thumbnail))
-                    {
-                        Type = TagLib.PictureType.FrontCover,
-                        Description = "Cover",
-                        MimeType = mimeType
-                    }
-                };
-            }
-            file.Save();
         }
 
         private static bool IsActive(DownloadItem item) =>

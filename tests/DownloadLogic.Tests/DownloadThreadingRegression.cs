@@ -171,13 +171,3 @@ internal static class FileSystem
 {
     public static string AppDataDirectory { get; set; } = string.Empty;
 }
-
-internal static class DeviceInfo
-{
-    public static string Platform => "Android";
-}
-
-internal static class DevicePlatform
-{
-    public const string WinUI = "Windows";
-}

@@ -11,52 +11,120 @@ public partial class Search : IAsyncDisposable
     private VideoSearchResult? _pendingDownload;
     private readonly HashSet<string> _downloadCollections = new();
     private const int PageSize = 15;
+    private const int SearchDelayMilliseconds = 350;
     private string searchQuery = string.Empty;
     private bool isSearching, isLoadingMore, hasMore, _hasSearched;
     private string _error = string.Empty;
     private List<VideoSearchResult> results = new();
-    private IAsyncEnumerator<VideoSearchResult>? _enumerator;
+    private SearchRequest? _search;
+    private CancellationTokenSource? _debounce;
+    private Task _cleanupTask = Task.CompletedTask;
+    private bool _disposed;
     private static readonly string[] Suggestions = { "Burmese classics", "Acoustic sessions", "Late night jazz", "Piano" };
-    private readonly CancellationTokenSource _lifetime = new();
-    private Task? _fetchTask;
     protected override void OnInitialized() => DownloadService.DownloadsChanged += DownloadChanged;
     private void DownloadChanged() => _ = InvokeAsync(StateHasChanged);
     private async Task SearchSuggestion(string value) { searchQuery = value; await HandleSearch(); }
-    private async Task HandleSearch()
+    private async Task SearchQueryChanged()
     {
-        if (string.IsNullOrWhiteSpace(searchQuery) || isSearching || isLoadingMore) return;
-        isSearching = true; _hasSearched = true; _error = string.Empty; results.Clear(); hasMore = false;
+        CancelDebounce();
+        CancelSearch();
+        ResetSearchState();
+        if (!isSearching || _disposed) return;
+
+        using var debounce = new CancellationTokenSource();
+        _debounce = debounce;
         try
         {
-            if (_enumerator is not null) await _enumerator.DisposeAsync();
-            _enumerator = Youtube.Search.GetVideosAsync(searchQuery.Trim()).GetAsyncEnumerator(_lifetime.Token);
-            await FetchNextPageAsync();
+            await Task.Delay(SearchDelayMilliseconds, debounce.Token);
+            await StartSearch();
         }
-        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
-        catch (Exception ex) { _error = $"Search couldn’t finish. {ex.Message}"; }
-        finally { isSearching = false; }
+        catch (OperationCanceledException) when (debounce.IsCancellationRequested) { }
+        finally { if (ReferenceEquals(_debounce, debounce)) _debounce = null; }
+    }
+    private Task HandleSearch()
+    {
+        CancelDebounce();
+        return StartSearch();
+    }
+    private async Task StartSearch()
+    {
+        if (_disposed) return;
+        CancelSearch();
+        ResetSearchState();
+        if (!isSearching) return;
+
+        var search = new SearchRequest();
+        _search = search;
+        try
+        {
+            search.Enumerator = Youtube.Search.GetVideosAsync(searchQuery.Trim()).GetAsyncEnumerator(search.Cancellation.Token);
+            await (search.FetchTask = FetchNextPageAsync(search));
+        }
+        catch (OperationCanceledException) when (search.Cancellation.IsCancellationRequested) { }
+        catch (Exception ex) { if (IsCurrent(search)) _error = $"Search couldn’t finish. {ex.Message}"; }
+        finally { if (IsCurrent(search)) isSearching = false; }
+    }
+    private void ResetSearchState()
+    {
+        isSearching = _hasSearched = !string.IsNullOrWhiteSpace(searchQuery);
+        isLoadingMore = hasMore = false;
+        _error = string.Empty;
+        results.Clear();
     }
     private async Task LoadMore()
     {
-        if (_enumerator is null || isSearching || isLoadingMore || !hasMore) return;
+        var search = _search;
+        if (search?.Enumerator is null || isSearching || isLoadingMore || !hasMore) return;
         isLoadingMore = true; _error = string.Empty;
-        try { await FetchNextPageAsync(); }
-        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
-        catch (Exception ex) { _error = $"More results couldn’t load. {ex.Message}"; }
-        finally { isLoadingMore = false; }
+        try { await (search.FetchTask = FetchNextPageAsync(search)); }
+        catch (OperationCanceledException) when (search.Cancellation.IsCancellationRequested) { }
+        catch (Exception ex) { if (IsCurrent(search)) _error = $"More results couldn’t load. {ex.Message}"; }
+        finally { if (IsCurrent(search)) isLoadingMore = false; }
     }
-    private Task FetchNextPageAsync() => _fetchTask = FetchCoreAsync();
-    private async Task FetchCoreAsync()
+    private async Task FetchNextPageAsync(SearchRequest search)
     {
-        if (_enumerator is null) return;
+        var enumerator = search.Enumerator;
+        if (enumerator is null) return;
         var page = await Task.Run(async () =>
         {
             var loaded = new List<VideoSearchResult>();
-            while (loaded.Count < PageSize && await _enumerator.MoveNextAsync()) loaded.Add(_enumerator.Current);
+            while (loaded.Count < PageSize && await enumerator.MoveNextAsync())
+            {
+                search.Cancellation.Token.ThrowIfCancellationRequested();
+                loaded.Add(enumerator.Current);
+            }
             return loaded;
-        }, _lifetime.Token);
+        }, search.Cancellation.Token);
+        if (!IsCurrent(search)) return;
         results.AddRange(page.Where(video => results.All(existing => existing.Id != video.Id)));
         hasMore = page.Count == PageSize;
+    }
+    private bool IsCurrent(SearchRequest search) => !_disposed && ReferenceEquals(_search, search);
+    private void CancelDebounce()
+    {
+        _debounce?.Cancel();
+        _debounce = null;
+    }
+    private void CancelSearch()
+    {
+        var search = _search;
+        _search = null;
+        if (search is null) return;
+        search.Cancellation.Cancel();
+        _cleanupTask = Task.WhenAll(_cleanupTask, DisposeSearchAsync(search));
+    }
+    private static async Task DisposeSearchAsync(SearchRequest search)
+    {
+        // MoveNextAsync must finish before its enumerator can be disposed.
+        try { await search.FetchTask; } catch { }
+        try { if (search.Enumerator is not null) await search.Enumerator.DisposeAsync(); }
+        finally { search.Cancellation.Dispose(); }
+    }
+    private sealed class SearchRequest
+    {
+        public CancellationTokenSource Cancellation { get; } = new();
+        public IAsyncEnumerator<VideoSearchResult>? Enumerator { get; set; }
+        public Task FetchTask { get; set; } = Task.CompletedTask;
     }
     private async Task DownloadAudio(VideoSearchResult video)
     {
@@ -75,10 +143,11 @@ public partial class Search : IAsyncDisposable
     }
     public async ValueTask DisposeAsync()
     {
+        if (_disposed) return;
+        _disposed = true;
         DownloadService.DownloadsChanged -= DownloadChanged;
-        await _lifetime.CancelAsync();
-        if (_fetchTask is not null) { try { await _fetchTask; } catch { } }
-        if (_enumerator is not null) await _enumerator.DisposeAsync();
-        _lifetime.Dispose();
+        CancelDebounce();
+        CancelSearch();
+        await _cleanupTask;
     }
 }

@@ -76,3 +76,9 @@ On a physical Android device, update the existing installation without clearing 
 Check the first migration, offline restart, covers, collection membership, new downloads,
 screen-locked playback and notification controls. Native image resizing and device memory
 behavior require this device check.
+
+See [AudioQualityAndStorage.md](AudioQualityAndStorage.md) for original audio stream preservation,
+the embedded artwork limit, and why compressed audio has limited further size savings.
+
+See [AndroidUpdates.md](AndroidUpdates.md) for separate Debug/Release installations, signing-key
+continuity, safe APK updates, and restoration of saved paths after moving app data.

@@ -3,6 +3,19 @@ using MusicPlayer.Services;
 
 var tests = new (string Name, Func<Task> Run)[]
 {
+    ("Storage optimization retains the highest-bitrate supported original audio", AudioStorageRegression.HighestQualityAsync),
+    ("Compact metadata preserves every encoded AAC audio byte", AudioStorageRegression.MetadataPreservesAudioAsync),
+    ("Embedded artwork is bounded without modifying the audio payload", AudioStorageRegression.ArtworkOverheadAsync),
+    ("Metadata failures preserve the original downloaded audio", AudioStorageRegression.MetadataFailureAsync),
+    ("Typing searches only the latest query and manual submit skips the delay", MusicPlayer.Components.Pages.Search.Search.DebounceRegressionAsync),
+    ("Clearing search cancels pending and active requests", MusicPlayer.Components.Pages.Search.Search.ClearRegressionAsync),
+    ("Search pagination cannot publish stale results or dispose a moving iterator", MusicPlayer.Components.Pages.Search.Search.PaginationRegressionAsync),
+    ("Leaving search cancels pending typing and active requests", MusicPlayer.Components.Pages.Search.Search.DisposalRegressionAsync),
+    ("Release upgrades preserve SQLite songs, audio, covers, and collections", DatabaseRegression.ReleaseUpgradeAsync),
+    ("Legacy migration repairs restored audio paths and collection membership", DatabaseRegression.LegacyRelocationAsync),
+    ("Restored SQLite libraries repair paths and recover interrupted deletions", DatabaseRegression.DatabaseRelocationAsync),
+    ("Conflicting restored paths roll back without losing audio or records", DatabaseRegression.RelocationRollbackAsync),
+    ("Older apps refuse newer schemas without resetting saved data", DatabaseRegression.NewerSchemaAsync),
     ("SQLite migration preserves source IDs, collections, covers, and legacy recovery copies", DatabaseRegression.MigrationAsync),
     ("Existing legacy cover files migrate without network access", DatabaseRegression.ExistingCoverMigrationAsync),
     ("Interrupted migrations roll back and can be retried", DatabaseRegression.RollbackMigrationAsync),

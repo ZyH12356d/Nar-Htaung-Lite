@@ -4,8 +4,8 @@
 <section class="page search-page">
     <div class="page-heading"><p class="eyebrow">A WORLD OF SOUND</p><h1>Find your next<br /><span class="accent-text">favorite.</span></h1><p class="page-description">Search YouTube. Save a track for later.</p></div>
     <form class="search-form" @onsubmit="HandleSearch" @onsubmit:preventDefault="true">
-        <label class="search-field"><AppIcon Name="search" Size="21" /><input type="search" aria-label="Search YouTube music" placeholder="Songs, artists, a feeling…" @bind="searchQuery" @bind:event="oninput" disabled="@isSearching" /></label>
-        <button class="button button-primary search-submit" type="submit" disabled="@(isSearching || string.IsNullOrWhiteSpace(searchQuery))" aria-label="Search"><AppIcon Name="arrow" Size="21" /></button>
+        <label class="search-field"><AppIcon Name="search" Size="21" /><input type="search" aria-label="Search YouTube music" placeholder="Songs, artists, a feeling…" @bind="searchQuery" @bind:event="oninput" @bind:after="SearchQueryChanged" /></label>
+        <button class="button button-primary search-submit" type="submit" disabled="@string.IsNullOrWhiteSpace(searchQuery)" aria-label="Search"><AppIcon Name="arrow" Size="21" /></button>
     </form>
     @if (!string.IsNullOrWhiteSpace(_error)) { <div class="notice notice-error" role="alert"><AppIcon Name="alert" Size="20" /><span>@_error</span></div> }
     @if (isSearching)

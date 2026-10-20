@@ -12,7 +12,7 @@ internal static class DownloadFile
         Func<TimeSpan, Task>? retryDelay = null)
     {
         // Keep incomplete files out of the library scan. Preserve the extension
-        // so the converter and TagLib can identify the media format.
+        // so TagLib can identify the media format.
         var stagingDirectory = Path.Combine(Path.GetDirectoryName(destinationPath)!, ".downloads");
         Directory.CreateDirectory(stagingDirectory);
         var extension = Path.GetExtension(destinationPath);

@@ -8,6 +8,135 @@ using MusicPlayer.Services;
 
 internal static class DatabaseRegression
 {
+    public static async Task ReleaseUpgradeAsync()
+    {
+        using var files = new DownloadCase();
+        var database = new LibraryDatabase(files.Root);
+        await database.LoadAsync();
+        var song = new Song { Title = "Keep my download", Author = "Artist", VideoId = "jNQXAC9IVRw", FilePath = Path.Combine(files.Root, "saved.m4a") };
+        await File.WriteAllTextAsync(song.FilePath, "original downloaded audio");
+        song.ThumbnailPath = await ArtworkFiles.WriteAsync(files.Root, song,
+            new CoverArt(Convert.FromBase64String(ArtworkRegression.DataUrl.Split(',')[1]), "image/png"));
+        var cover = await File.ReadAllBytesAsync(song.ThumbnailPath);
+        await database.SaveSongAsync(song);
+        var collection = new MusicCollection { Name = "My favorites", SongPaths = new() { song.FilePath } };
+        await database.CreateCollectionAsync(collection);
+        // An upgrade must keep the existing SQLite library, rather than importing stale backups.
+        await File.WriteAllTextAsync(Path.Combine(files.Root, "songs_cache.json"), "broken old cache");
+        await File.WriteAllTextAsync(Path.Combine(files.Root, "collections.json"), "broken old collections");
+        for (var launch = 0; launch < 2; launch++)
+        {
+            var upgraded = await new LibraryDatabase(files.Root).LoadAsync();
+            var saved = upgraded.Songs.Single();
+            Check(saved.Id == song.Id && saved.Title == song.Title && saved.VideoId == song.VideoId &&
+                saved.ThumbnailRevision == song.ThumbnailRevision, "An app upgrade replaced existing song metadata.");
+            Check(upgraded.Collections.Single().Id == collection.Id && upgraded.Collections.Single().SongPaths.Single() == song.FilePath,
+                "An app upgrade lost collection membership.");
+            Check(await File.ReadAllTextAsync(song.FilePath) == "original downloaded audio" &&
+                (await File.ReadAllBytesAsync(saved.ThumbnailPath)).SequenceEqual(cover), "An app upgrade changed saved audio or artwork.");
+        }
+    }
+
+    public static async Task LegacyRelocationAsync()
+    {
+        using var files = new DownloadCase();
+        var previousRoot = Path.Combine(files.Root, "previous-install");
+        var previousPath = Path.Combine(previousRoot, "legacy-jNQXAC9IVRw-0123456789abcdef0123456789abcdef.m4a");
+        var restoredPath = Path.Combine(files.Root, Path.GetFileName(previousPath));
+        await File.WriteAllTextAsync(restoredPath, "restored audio");
+        var song = new Song { Title = "Legacy favorite", FilePath = previousPath, ThumbnailDataUrl = ArtworkRegression.DataUrl };
+        var collection = new MusicCollection { Name = "Restored favorites", SongPaths = new() { previousPath } };
+        var songsJson = JsonSerializer.Serialize(new[] { song });
+        var collectionsJson = JsonSerializer.Serialize(new[] { collection });
+        await File.WriteAllTextAsync(Path.Combine(files.Root, "songs_cache.json"), songsJson);
+        await File.WriteAllTextAsync(Path.Combine(files.Root, "collections.json"), collectionsJson);
+
+        var restored = await new LibraryDatabase(files.Root).LoadAsync();
+        Check(restored.Songs.Single().Id == song.Id && restored.Songs.Single().FilePath == restoredPath &&
+            restored.Songs.Single().VideoId == "jNQXAC9IVRw" && File.Exists(restored.Songs.Single().ThumbnailPath),
+            "Legacy migration discarded a download whose saved absolute path changed.");
+        Check(restored.Collections.Single().Id == collection.Id && restored.Collections.Single().SongPaths.Single() == restoredPath,
+            "Legacy path repair lost collection membership.");
+        Check(await File.ReadAllTextAsync(Path.Combine(files.Root, "songs_cache.json")) == songsJson &&
+            await File.ReadAllTextAsync(Path.Combine(files.Root, "collections.json")) == collectionsJson, "Migration changed recovery copies.");
+    }
+
+    public static async Task DatabaseRelocationAsync()
+    {
+        using var files = new DownloadCase();
+        var database = new LibraryDatabase(files.Root);
+        await database.LoadAsync();
+        var previousRoot = Path.Combine(files.Root, "previous-install");
+        var song = new Song { Title = "Restored favorite", VideoId = "jNQXAC9IVRw", FilePath = Path.Combine(previousRoot, "saved.m4a") };
+        var restoredPath = Path.Combine(files.Root, "saved.m4a");
+        // Also cover an interrupted deletion whose staged file was restored with the backup.
+        var staged = restoredPath + ".delete-" + Guid.NewGuid().ToString("N");
+        await File.WriteAllTextAsync(staged, "restored audio");
+        var cover = await ArtworkFiles.WriteAsync(files.Root, song,
+            new CoverArt(Convert.FromBase64String(ArtworkRegression.DataUrl.Split(',')[1]), "image/png"));
+        song.ThumbnailPath = Path.Combine(ArtworkFiles.DirectoryPath(previousRoot), Path.GetFileName(cover));
+        await database.SaveSongAsync(song);
+        var collection = new MusicCollection { Name = "Keep", SongPaths = new() { song.FilePath } };
+        await database.CreateCollectionAsync(collection);
+
+        for (var launch = 0; launch < 2; launch++)
+        {
+            var restored = await new LibraryDatabase(files.Root).LoadAsync();
+            Check(restored.Songs.Single().Id == song.Id && restored.Songs.Single().FilePath == restoredPath &&
+                restored.Songs.Single().ThumbnailPath == cover && restored.Songs.Single().ThumbnailRevision == song.ThumbnailRevision,
+                "SQLite path repair lost a song or its cached cover.");
+            Check(restored.Collections.Single().Id == collection.Id && restored.Collections.Single().SongPaths.Single() == restoredPath,
+                "SQLite path repair lost collection membership.");
+        }
+        Check(await File.ReadAllTextAsync(restoredPath) == "restored audio" && !File.Exists(staged), "Restored staged audio was not recovered.");
+    }
+
+    public static async Task RelocationRollbackAsync()
+    {
+        using var files = new DownloadCase();
+        var database = new LibraryDatabase(files.Root);
+        await database.LoadAsync();
+        var songs = Enumerable.Range(0, 2).Select(i => new Song { Title = $"Track {i}",
+            FilePath = Path.Combine(files.Root, $"previous-install-{i}", "same-name.m4a") }).ToArray();
+        foreach (var song in songs) await database.SaveSongAsync(song);
+        var restoredPath = Path.Combine(files.Root, "same-name.m4a");
+        await File.WriteAllTextAsync(restoredPath, "preserve audio");
+        try { await database.LoadAsync(); throw new Exception("Conflicting restored paths were silently merged."); }
+        catch (SqliteException) { }
+        using var db = Open(files.Root);
+        using var command = db.CreateCommand();
+        command.CommandText = "SELECT FilePath FROM Songs ORDER BY Title";
+        using var reader = command.ExecuteReader();
+        foreach (var song in songs)
+            Check(reader.Read() && reader.GetString(0) == song.FilePath, "Failed path migration changed or deleted catalog records.");
+        Check(await File.ReadAllTextAsync(restoredPath) == "preserve audio", "Failed path migration changed downloaded audio.");
+    }
+
+    public static async Task NewerSchemaAsync()
+    {
+        using var files = new DownloadCase();
+        var database = new LibraryDatabase(files.Root);
+        await database.LoadAsync();
+        var song = new Song { Title = "Future library", FilePath = Path.Combine(files.Root, "future.m4a") };
+        await File.WriteAllTextAsync(song.FilePath, "preserve audio");
+        await database.SaveSongAsync(song);
+        using (var db = Open(files.Root))
+        using (var command = db.CreateCommand())
+        {
+            command.CommandText = "PRAGMA user_version=99";
+            command.ExecuteNonQuery();
+        }
+        try { await database.LoadAsync(); throw new Exception("A newer library schema was silently reset."); }
+        catch (IOException) { }
+        using var preserved = Open(files.Root);
+        using var check = preserved.CreateCommand();
+        check.CommandText = "PRAGMA user_version";
+        Check((long)check.ExecuteScalar()! == 99, "An older app downgraded the schema.");
+        check.CommandText = "SELECT Id FROM Songs";
+        Check((string)check.ExecuteScalar()! == song.Id && await File.ReadAllTextAsync(song.FilePath) == "preserve audio",
+            "An older app discarded a newer library or its audio.");
+    }
+
     public static async Task MigrationAsync()
     {
         using var files = new DownloadCase();
