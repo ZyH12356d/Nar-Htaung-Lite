@@ -871,6 +871,54 @@ h1:focus {
     min-width:51px;
     padding:0
 }
+.playlist-heading {
+    margin-bottom:20px
+}
+.playlist-heading h2 {
+    font-size:24px;
+    overflow-wrap:anywhere;
+    margin:8px 0
+}
+.playlist-heading>p.muted {
+    font-size:12px
+}
+.playlist-import-options {
+    padding:18px;
+    border:1px solid var(--line);
+    border-radius:16px;
+    background:var(--surface)
+}
+.playlist-collection-toggle {
+    display:flex;
+    align-items:center;
+    gap:10px;
+    font-size:13px;
+    margin-bottom:16px
+}
+.playlist-collection-toggle input,.playlist-track>input {
+    width:20px;
+    height:20px;
+    flex-shrink:0;
+    accent-color:var(--accent)
+}
+.playlist-download {
+    margin-top:16px;
+    width:100%
+}
+.playlist-selection {
+    margin:24px 0 8px;
+    gap:12px;
+    font-size:12px
+}
+.playlist-track {
+    cursor:pointer
+}
+.playlist-track>input {
+    margin:0
+}
+.playlist-track .search-result-art {
+    width:64px
+}
 .suggestion-chips {
     display:flex;
     flex-wrap:wrap;
@@ -1046,6 +1094,7 @@ h1:focus {
     line-height:1.5
 }
 .filter-tabs {
+    overflow-x:auto;
     display:flex;
     gap:5px;
     margin:23px 0 20px;
@@ -1055,7 +1104,8 @@ h1:focus {
     border-radius:13px
 }
 .filter-tab {
-    flex:1;
+    flex:1 0 auto;
+    padding:0 10px;
     min-height:38px;
     font-size:12px;
     border-radius:9px;
@@ -1076,6 +1126,23 @@ h1:focus {
     display:flex;
     flex-direction:column;
     gap:12px
+}
+.download-queue-actions,.download-actions {
+    display:flex;
+    flex-wrap:wrap;
+    gap:8px;
+    margin-top:14px
+}
+.download-queue-actions>.button,.download-actions>.button {
+    font-size:11px;
+    min-height:40px;
+    padding:8px 12px
+}
+.download-actions {
+    justify-content:flex-end
+}
+.status-paused {
+    color:var(--accent)
 }
 .download-card {
     border:1px solid var(--line);

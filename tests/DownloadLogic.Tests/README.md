@@ -1,5 +1,23 @@
 # Download regression checks
 
+Audio access checks reproduce a 403 from an unused video format through the real YoutubeClient,
+then verify that the production HTTP handler avoids video/WebM probes while retaining the
+highest-bitrate original M4A and byte-range resume. Real audio/player denials stay failures,
+identify the rejected phase without signed URLs, and are not repeatedly requested. Private
+responses and cancellation remain intact.
+
+Pause/cancel checks exercise partial-byte retention, range seeking through the real
+YoutubeExplode media stream, changed-format restarts, rapid pause/resume/retry commands,
+queued and active cancellation, cancellation during stream resolution and retry backoff,
+collection retention, safe final saves, and startup cleanup of owned partial files.
+Notification checks cover current-track metadata and progress, pending counts, pause/resume/
+cancel commands, stale intents, denied permission, and clearing after the queue finishes.
+
+On Android, allow notifications, enqueue two songs, lock the screen, and check the download
+notification's title and progress. Pause, resume, and cancel from both the notification and
+Downloads. Check whole-queue controls and that playback controls remain in their own notification.
+Pause/resume preserves bytes in the current app session; force-stop recovery is not supported.
+
 Run from the repository root with the .NET 10 SDK:
 
 ```powershell
@@ -20,6 +38,20 @@ properties, and verify that storage savings never select a lower-bitrate M4A str
 Search checks cover automatic search after a short typing pause, immediate manual submission,
 clearing pending or active searches, stale pagination results, and cancellation when leaving
 the page. They compile the production search code with offline HTTP and iterator fixtures.
+
+Playlist checks use the real YoutubeClient with offline HTTP responses. They cover regular,
+YouTube Music, mobile, and short share links; automatic loading from the existing search box;
+continuation pages and duplicate entries; select/deselect all; cancellation; invalid, private,
+and empty playlists; optional collection creation/reuse; reuse of saved audio; merging
+destinations for already queued tracks; and downloading new tracks in playlist order.
+The preview renders 50 tracks at a time; Download all includes every loaded playlist track.
+YouTube Mix imports are separately capped at 50 tracks and labelled as snapshots. Additional
+checks cover missing artist/channel fields, unavailable-only continuation pages, fallback
+request cancellation, and keeping metadata parsing failures separate from access errors.
+
+On Android, paste a public playlist link into Search, deselect a track, and download the rest.
+Check Downloads and the chosen collection, then import the same playlist again to verify that
+saved songs are reused. Repeat with a YouTube Music link and with collection saving disabled.
 
 Artwork checks cover missing high-resolution images, incorrect HTTP content types,
 HTML error responses, oversized files, cover cache persistence, and recovery of older downloads.

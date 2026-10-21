@@ -14,10 +14,10 @@ public class CoverArtService(HttpClient httpClient, ILogger<CoverArtService> log
     private const int MaximumBytes = 4 * 1024 * 1024;
 
     // Some Android HTTP handlers do synchronous setup before their first await.
-    public Task<CoverArt?> GetAsync(string videoId, IEnumerable<string> thumbnailUrls) =>
-        Task.Run(() => GetCoreAsync(videoId, thumbnailUrls.ToArray()));
+    public Task<CoverArt?> GetAsync(string videoId, IEnumerable<string> thumbnailUrls, CancellationToken cancellationToken = default) =>
+        Task.Run(() => GetCoreAsync(videoId, thumbnailUrls.ToArray(), cancellationToken), cancellationToken);
 
-    private async Task<CoverArt?> GetCoreAsync(string videoId, IEnumerable<string> thumbnailUrls)
+    private async Task<CoverArt?> GetCoreAsync(string videoId, IEnumerable<string> thumbnailUrls, CancellationToken cancellationToken)
     {
         // Reserve room for standard image fallbacks even when search returns many variants.
         var candidates = thumbnailUrls.Where(u => !string.IsNullOrWhiteSpace(u)).Distinct().Take(3).ToList();
@@ -29,11 +29,13 @@ public class CoverArtService(HttpClient httpClient, ILogger<CoverArtService> log
 
         foreach (var candidate in candidates.Distinct().Take(5))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (!Uri.TryCreate(candidate, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
                 continue;
             try
             {
-                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                timeout.CancelAfter(TimeSpan.FromSeconds(5));
                 using var request = new HttpRequestMessage(HttpMethod.Get, uri);
                 request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("image/*"));
                 using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
@@ -63,7 +65,7 @@ public class CoverArtService(HttpClient httpClient, ILogger<CoverArtService> log
                 if (FromBytes(output.ToArray()) is { } cover)
                     return cover;
             }
-            catch (Exception ex) when (ex is HttpRequestException or IOException or OperationCanceledException)
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested && ex is HttpRequestException or IOException or OperationCanceledException)
             {
                 logger.LogDebug(ex, "Could not fetch artwork from {Url}; trying another image.", uri);
             }

@@ -2,16 +2,61 @@
 @using YoutubeExplode.Search
 <PageTitle>Search · Nar Htaung Lite</PageTitle>
 <section class="page search-page">
-    <div class="page-heading"><p class="eyebrow">A WORLD OF SOUND</p><h1>Find your next<br /><span class="accent-text">favorite.</span></h1><p class="page-description">Search YouTube. Save a track for later.</p></div>
+    <div class="page-heading"><p class="eyebrow">A WORLD OF SOUND</p><h1>Find your next<br /><span class="accent-text">favorite.</span></h1><p class="page-description">Search YouTube or paste a playlist share link.</p></div>
     <form class="search-form" @onsubmit="HandleSearch" @onsubmit:preventDefault="true">
-        <label class="search-field"><AppIcon Name="search" Size="21" /><input type="search" aria-label="Search YouTube music" placeholder="Songs, artists, a feeling…" @bind="searchQuery" @bind:event="oninput" @bind:after="SearchQueryChanged" /></label>
-        <button class="button button-primary search-submit" type="submit" disabled="@string.IsNullOrWhiteSpace(searchQuery)" aria-label="Search"><AppIcon Name="arrow" Size="21" /></button>
+        <label class="search-field"><AppIcon Name="search" Size="21" /><input type="search" aria-label="Search YouTube music or paste a playlist link" placeholder="Songs, artists, or a playlist link…" @bind="searchQuery" @bind:event="oninput" @bind:after="SearchQueryChanged" disabled="@_isAddingPlaylist" /></label>
+        <button class="button button-primary search-submit" type="submit" disabled="@(string.IsNullOrWhiteSpace(searchQuery) || _isAddingPlaylist)" aria-label="Search"><AppIcon Name="arrow" Size="21" /></button>
     </form>
     @if (!string.IsNullOrWhiteSpace(_error)) { <div class="notice notice-error" role="alert"><AppIcon Name="alert" Size="20" /><span>@_error</span></div> }
+    @if (!string.IsNullOrWhiteSpace(_playlistNotice)) { <div class="notice" role="status"><AppIcon Name="check" Size="20" /><span>@_playlistNotice</span></div> }
     @if (isSearching)
     {
-        <div class="loading-state" role="status"><span class="spinner"></span>Finding your music…</div>
+        <div class="loading-state" role="status"><span class="spinner"></span>@(IsPlaylistLink(searchQuery) ? "Loading playlist…" : "Finding your music…") <button class="text-button" @onclick="ClearSearch">Cancel</button></div>
         <div class="skeleton-list" aria-hidden="true">@for (var i = 0; i < 4; i++) { <div class="skeleton-row"><span></span><div><i></i><i></i></div></div> }</div>
+    }
+    else if (_playlist is { } playlist)
+    {
+        <div class="playlist-heading"><p class="eyebrow">YOUTUBE PLAYLIST</p><h2>@playlist.Title</h2><p class="muted">@if (playlist.Author is { } author) { <span>@author.ChannelTitle · </span> }@_playlistVideos.Count tracks</p></div>
+        @if (!string.IsNullOrWhiteSpace(_playlistAvailability)) { <p class="small-label muted" role="status">@_playlistAvailability</p> }
+        @if (_playlistVideos.Count == 0)
+        {
+            <div class="empty-state"><span class="empty-icon"><AppIcon Name="queue" Size="35" /></span><h2>No available tracks.</h2><p>This playlist is empty or its videos are unavailable.</p></div>
+        }
+        else
+        {
+            <div class="playlist-import-options">
+                <label class="playlist-collection-toggle"><input type="checkbox" @bind="_savePlaylistCollection" disabled="@_isAddingPlaylist" />Save to a collection</label>
+                @if (_savePlaylistCollection)
+                {
+                    <label class="field-label" for="playlist-collection-name">Collection name</label>
+                    <input id="playlist-collection-name" class="collection-name-input" @bind="_playlistCollectionName" @bind:event="oninput" maxlength="60" disabled="@_isAddingPlaylist" />
+                    <p class="small-label muted">An existing collection with this name will be used.</p>
+                }
+                <p class="small-label muted">Every track is also saved to All downloads. Already saved tracks won’t download again.</p>
+                <button class="button button-primary playlist-download" @onclick="DownloadPlaylistAsync" disabled="@(_isAddingPlaylist || _selectedPlaylistVideos.Count == 0 || (_savePlaylistCollection && string.IsNullOrWhiteSpace(_playlistCollectionName)))">
+                    @if (_isAddingPlaylist) { <span class="spinner small"></span> } else { <AppIcon Name="download" Size="18" /> }
+                    @(_isAddingPlaylist ? "Adding playlist…" : _selectedPlaylistVideos.Count == _playlistVideos.Count ? $"Download all ({_playlistVideos.Count})" : $"Download selected ({_selectedPlaylistVideos.Count})")
+                </button>
+            </div>
+            <div class="section-heading playlist-selection"><span class="muted">@_selectedPlaylistVideos.Count of @_playlistVideos.Count selected</span><button class="text-button" @onclick="ToggleAllPlaylistTracks" disabled="@_isAddingPlaylist">@(_selectedPlaylistVideos.Count == _playlistVideos.Count ? "Deselect all" : "Select all")</button></div>
+            <p class="small-label muted">Private or deleted videos may be missing. Unavailable downloads can be retried in Downloads.</p>
+            <div class="search-results playlist-results">
+                @foreach (var video in _playlistVideos.Take(_visiblePlaylistTracks))
+                {
+                    var saved = Library.Songs.Any(s => s.VideoId == video.Id.Value);
+                    var active = DownloadService.Downloads.Any(d => d.VideoId == video.Id.Value && d.IsPending);
+                    <label class="search-result playlist-track" @key="video.Id.Value">
+                        <input type="checkbox" checked="@_selectedPlaylistVideos.Contains(video.Id.Value)" @onchange="() => TogglePlaylistTrack(video.Id.Value)" disabled="@_isAddingPlaylist" aria-label="Select @video.Title" />
+                        <div class="search-result-art"><TrackArtwork Source="@video.Thumbnails.OrderByDescending(t => t.Resolution.Width).FirstOrDefault()?.Url" Title="@video.Title" />@if (video.Duration is { } duration) { <span class="duration-pill">@((int)duration.TotalMinutes):@duration.Seconds.ToString("D2")</span> }</div>
+                        <div class="result-copy"><h2>@video.Title</h2><p>@video.Author.ChannelTitle</p>@if (saved) { <span class="small-label accent-text">Saved · Reuse download</span> } else if (active) { <span class="small-label accent-text">In your download queue</span> }</div>
+                    </label>
+                }
+            </div>
+            @if (_visiblePlaylistTracks < _playlistVideos.Count)
+            {
+                <div class="load-more"><button class="button button-secondary" @onclick="() => _visiblePlaylistTracks += PlaylistPageSize">Show more tracks</button></div>
+            }
+        }
     }
     else if (results.Any())
     {
@@ -20,7 +65,7 @@
             @foreach (var video in results)
             {
                 var download = DownloadService.Downloads.FirstOrDefault(d => d.VideoId == video.Id.Value);
-                var active = download?.Status is Models.DownloadStatus.Waiting or Models.DownloadStatus.Processing or Models.DownloadStatus.Downloading;
+                var active = download?.IsPending == true;
                 var complete = download?.Status == Models.DownloadStatus.Completed;
                 <article class="search-result" @key="video.Id.Value">
                     <div class="search-result-art"><TrackArtwork Source="@video.Thumbnails.OrderByDescending(t => t.Resolution.Width).FirstOrDefault()?.Url" Title="@video.Title" />@if (video.Duration is { } duration) { <span class="duration-pill">@((int)duration.TotalMinutes):@duration.Seconds.ToString("D2")</span> }</div>

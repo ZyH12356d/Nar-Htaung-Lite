@@ -9,18 +9,20 @@ internal static class DownloadRetryPolicy
     public static async Task ExecuteAsync(
         Func<Task> operation,
         Action<int, TimeSpan, Exception> onRetry,
-        Func<TimeSpan, Task>? delay = null)
+        Func<TimeSpan, Task>? delay = null,
+        CancellationToken cancellationToken = default)
     {
-        delay ??= duration => Task.Delay(duration);
+        delay ??= duration => Task.Delay(duration, cancellationToken);
 
         for (var attempt = 1; ; attempt++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             try
             {
                 await operation();
                 return;
             }
-            catch (Exception ex) when (attempt < MaxAttempts && IsTransient(ex))
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested && attempt < MaxAttempts && IsTransient(ex))
             {
                 var wait = TimeSpan.FromSeconds(Math.Pow(2, attempt));
                 onRetry(attempt + 1, wait, ex);

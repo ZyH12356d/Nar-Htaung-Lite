@@ -21,8 +21,12 @@ namespace MusicPlayer
     		builder.Logging.AddDebug();
 #endif
             builder.Services.AddSingleton(_ => new HttpClient());
-            // Let YoutubeExplode manage the headers required by its supported clients.
-            builder.Services.AddSingleton(_ => new YoutubeExplode.YoutubeClient());
+            // The app saves M4A audio. Exclude unused formats before YoutubeExplode probes them.
+            // YoutubeExplode still manages its supported clients' request headers.
+            builder.Services.AddKeyedSingleton<HttpClient>("youtube", (_, _) =>
+                new HttpClient(new Services.YoutubeAudioHttpHandler(new HttpClientHandler())));
+            builder.Services.AddSingleton(sp => new YoutubeExplode.YoutubeClient(
+                sp.GetRequiredKeyedService<HttpClient>("youtube")));
             builder.Services.AddSingleton<MusicPlayer.Services.PlayerService>();
             builder.Services.AddSingleton<MusicPlayer.Services.DownloadService>();
             builder.Services.AddSingleton<MusicPlayer.Services.CoverArtService>();
@@ -31,8 +35,10 @@ namespace MusicPlayer
             
 #if ANDROID
             builder.Services.AddSingleton<MusicPlayer.Services.IMediaNotificationService, MusicPlayer.Platforms.Android.MediaNotificationService>();
+            builder.Services.AddSingleton<MusicPlayer.Services.IDownloadNotificationService, MusicPlayer.Platforms.Android.DownloadNotificationService>();
 #else
             builder.Services.AddSingleton<MusicPlayer.Services.IMediaNotificationService, MusicPlayer.Services.StubMediaNotificationService>();
+            builder.Services.AddSingleton<MusicPlayer.Services.IDownloadNotificationService, MusicPlayer.Services.StubDownloadNotificationService>();
 #endif
 
             builder.Services.AddSingleton<App>();

@@ -8,8 +8,10 @@
   <ItemGroup>
     <RazorComponent Include="../../MusicPlayer/Components/**/*.razor" Link="Components/%(RecursiveDir)%(Filename)%(Extension)" />
     <Compile Include="../../MusicPlayer/Components/**/*.razor.cs" Link="Components/%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="../../MusicPlayer/Components/Pages/Search/Search.Playlist.cs" Link="Components/Pages/Search/Search.Playlist.cs" />
     <Compile Include="../../MusicPlayer/Models/*.cs" Link="Models/%(Filename)%(Extension)" />
     <Compile Include="../../MusicPlayer/Services/NavigationService.cs" Link="Services/NavigationService.cs" />
+    <Compile Include="../../MusicPlayer/Services/PlaylistReader.cs" Link="Services/PlaylistReader.cs" />
     <PackageReference Include="YoutubeExplode" Version="6.6.2" />
   </ItemGroup>
 </Project>

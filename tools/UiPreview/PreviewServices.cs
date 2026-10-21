@@ -4,6 +4,7 @@ using System.Runtime.CompilerServices;
 using MusicPlayer.Models;
 using YoutubeExplode.Common;
 using YoutubeExplode.Search;
+using YoutubeExplode.Videos;
 
 namespace MusicPlayer.Services;
 
@@ -116,16 +117,35 @@ public class DownloadService
 {
     public ObservableCollection<DownloadItem> Downloads { get; } = new();
     public event Action? DownloadsChanged;
-    public int ActiveDownloadCount => Downloads.Count(d => d.Status is DownloadStatus.Waiting or DownloadStatus.Processing or DownloadStatus.Downloading);
+    public int ActiveDownloadCount => Downloads.Count(d => d.IsPending);
+    public string NotificationWarning => string.Empty;
     public DownloadService()
     {
         var songs = Fixtures.Songs();
-        for (var i = 0; i < 4; i++)
-            Downloads.Add(new DownloadItem { Title = songs[i].Title, Author = songs[i].Author, ThumbnailUrl = songs[i].ArtworkSource, VideoId = "jNQXAC9IVRw", Progress = i == 0 ? 63 : 0, Status = i switch { 0 => DownloadStatus.Downloading, 1 => DownloadStatus.Completed, 2 => DownloadStatus.Waiting, _ => DownloadStatus.Failed }, ErrorMessage = i == 3 ? "Getting audio streams: This video is unavailable. Try another track or retry later." : "" });
+        for (var i = 0; i < 6; i++)
+            Downloads.Add(new DownloadItem { Title = songs[i].Title, Author = songs[i].Author, ThumbnailUrl = songs[i].ArtworkSource, VideoId = "jNQXAC9IVRw", Progress = i == 0 ? 63 : i == 4 ? 38 : 0, Status = i switch { 0 => DownloadStatus.Downloading, 1 => DownloadStatus.Completed, 2 => DownloadStatus.Waiting, 3 => DownloadStatus.Failed, 4 => DownloadStatus.Paused, _ => DownloadStatus.Cancelled }, ErrorMessage = i == 3 ? "Getting audio streams: This video is unavailable. Try another track or retry later." : "" });
     }
-    public void ClearHistory() { foreach (var d in Downloads.Where(d => d.Status is DownloadStatus.Completed or DownloadStatus.Failed).ToList()) Downloads.Remove(d); DownloadsChanged?.Invoke(); }
+    public void ClearHistory() { foreach (var d in Downloads.Where(d => !d.IsPending).ToList()) Downloads.Remove(d); DownloadsChanged?.Invoke(); }
+    public void Pause(DownloadItem item) { if (item.CanPause) item.Status = DownloadStatus.Paused; DownloadsChanged?.Invoke(); }
+    public void Resume(DownloadItem item) { if (item.CanResume) item.Status = DownloadStatus.Waiting; DownloadsChanged?.Invoke(); }
+    public void Cancel(DownloadItem item) { if (item.CanCancel) { item.Status = DownloadStatus.Cancelled; item.Progress = 0; } DownloadsChanged?.Invoke(); }
+    public void PauseAll() { foreach (var item in Downloads.Where(d => d.CanPause).ToArray()) Pause(item); }
+    public void ResumeAll() { foreach (var item in Downloads.Where(d => d.CanResume).ToArray()) Resume(item); }
+    public void CancelAll() { foreach (var item in Downloads.Where(d => d.CanCancel).ToArray()) Cancel(item); }
     public void Retry(DownloadItem item) { item.Status = DownloadStatus.Waiting; item.ErrorMessage = ""; DownloadsChanged?.Invoke(); }
     public void Enqueue(VideoSearchResult video, IEnumerable<string>? collectionIds = null) { Downloads.Insert(0, new DownloadItem { VideoId = video.Id.Value, Title = video.Title, Author = video.Author.ChannelTitle, CollectionIds = collectionIds?.ToArray() ?? Array.Empty<string>(), Status = DownloadStatus.Waiting }); DownloadsChanged?.Invoke(); }
+    public Task<int> EnqueueManyAsync(IEnumerable<IVideo> videos, IEnumerable<string>? collectionIds = null)
+    {
+        var added = 0;
+        foreach (var video in videos.DistinctBy(v => v.Id.Value))
+        {
+            if (Downloads.Any(d => d.VideoId == video.Id.Value && d.IsPending)) continue;
+            Downloads.Insert(0, new DownloadItem { VideoId = video.Id.Value, Title = video.Title, Author = video.Author.ChannelTitle, CollectionIds = collectionIds?.ToArray() ?? Array.Empty<string>(), Status = DownloadStatus.Waiting });
+            added++;
+        }
+        DownloadsChanged?.Invoke();
+        return Task.FromResult(added);
+    }
 }
 public static class Fixtures
 {

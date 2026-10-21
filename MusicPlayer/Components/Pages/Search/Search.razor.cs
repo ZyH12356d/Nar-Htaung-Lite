@@ -7,6 +7,7 @@ public partial class Search : IAsyncDisposable
 {
     [Inject] public Services.DownloadService DownloadService { get; set; } = default!;
     [Inject] public YoutubeClient Youtube { get; set; } = default!;
+    [Inject] public HttpClient PlaylistHttp { get; set; } = default!;
     [Inject] public Services.LibraryService Library { get; set; } = default!;
     private VideoSearchResult? _pendingDownload;
     private readonly HashSet<string> _downloadCollections = new();
@@ -21,7 +22,11 @@ public partial class Search : IAsyncDisposable
     private Task _cleanupTask = Task.CompletedTask;
     private bool _disposed;
     private static readonly string[] Suggestions = { "Burmese classics", "Acoustic sessions", "Late night jazz", "Piano" };
-    protected override void OnInitialized() => DownloadService.DownloadsChanged += DownloadChanged;
+    protected override async Task OnInitializedAsync()
+    {
+        DownloadService.DownloadsChanged += DownloadChanged;
+        await Library.LoadLibraryAsync();
+    }
     private void DownloadChanged() => _ = InvokeAsync(StateHasChanged);
     private async Task SearchSuggestion(string value) { searchQuery = value; await HandleSearch(); }
     private async Task SearchQueryChanged()
@@ -46,6 +51,7 @@ public partial class Search : IAsyncDisposable
         CancelDebounce();
         return StartSearch();
     }
+    private async Task ClearSearch() { searchQuery = string.Empty; await SearchQueryChanged(); }
     private async Task StartSearch()
     {
         if (_disposed) return;
@@ -57,11 +63,25 @@ public partial class Search : IAsyncDisposable
         _search = search;
         try
         {
-            search.Enumerator = Youtube.Search.GetVideosAsync(searchQuery.Trim()).GetAsyncEnumerator(search.Cancellation.Token);
-            await (search.FetchTask = FetchNextPageAsync(search));
+            if (TryGetPlaylistId(searchQuery) is { } playlistId)
+                await (search.FetchTask = LoadPlaylistAsync(search, playlistId));
+            else if (IsPlaylistLink(searchQuery))
+                _error = "This playlist link is incomplete or invalid. Copy the playlist’s share link from YouTube and try again.";
+            else
+            {
+                search.Enumerator = Youtube.Search.GetVideosAsync(searchQuery.Trim()).GetAsyncEnumerator(search.Cancellation.Token);
+                await (search.FetchTask = FetchNextPageAsync(search));
+            }
         }
         catch (OperationCanceledException) when (search.Cancellation.IsCancellationRequested) { }
-        catch (Exception ex) { if (IsCurrent(search)) _error = $"Search couldn’t finish. {ex.Message}"; }
+        catch (Exception ex)
+        {
+            if (IsCurrent(search)) _error = IsPlaylistLink(searchQuery)
+                ? ex is YoutubeExplode.Exceptions.PlaylistUnavailableException
+                    ? $"This playlist is private or unavailable. Use a public or unlisted playlist link. {ex.Message}"
+                    : $"The playlist couldn’t load. {ex.Message}"
+                : $"Search couldn’t finish. {ex.Message}";
+        }
         finally { if (IsCurrent(search)) isSearching = false; }
     }
     private void ResetSearchState()
@@ -70,6 +90,7 @@ public partial class Search : IAsyncDisposable
         isLoadingMore = hasMore = false;
         _error = string.Empty;
         results.Clear();
+        ResetPlaylist();
     }
     private async Task LoadMore()
     {

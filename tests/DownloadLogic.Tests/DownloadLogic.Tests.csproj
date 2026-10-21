@@ -8,10 +8,15 @@
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <Compile Include="../../MusicPlayer/Components/Pages/Search/Search.razor.cs" Link="Search.razor.cs" />
+    <Compile Include="../../MusicPlayer/Components/Pages/Search/Search.Playlist.cs" Link="Search.Playlist.cs" />
+    <Compile Include="../../MusicPlayer/Services/PlaylistReader.cs" Link="PlaylistReader.cs" />
     <Compile Include="../../MusicPlayer/Services/DownloadFile.cs" Link="DownloadFile.cs" />
     <Compile Include="../../MusicPlayer/Services/DownloadRetryPolicy.cs" Link="DownloadRetryPolicy.cs" />
     <Compile Include="../../MusicPlayer/Services/DownloadService.cs" Link="DownloadService.cs" />
+    <Compile Include="../../MusicPlayer/Services/ResumableDownload.cs" Link="ResumableDownload.cs" />
+    <Compile Include="../../MusicPlayer/Services/IDownloadNotificationService.cs" Link="IDownloadNotificationService.cs" />
     <Compile Include="../../MusicPlayer/Services/AudioDownloadPolicy.cs" Link="AudioDownloadPolicy.cs" />
+    <Compile Include="../../MusicPlayer/Services/YoutubeAudioHttpHandler.cs" Link="YoutubeAudioHttpHandler.cs" />
     <Compile Include="../../MusicPlayer/Services/AudioFileMetadata.cs" Link="AudioFileMetadata.cs" />
     <Compile Include="../../MusicPlayer/Models/DownloadItem.cs" Link="DownloadItem.cs" />
     <Compile Include="../../MusicPlayer/Models/Song.cs" Link="Song.cs" />

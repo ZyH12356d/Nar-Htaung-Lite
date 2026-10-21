@@ -1,1 +1,35 @@
 # MusicPlayer
+
+To download a YouTube playlist in Nar Htaung Lite, paste its share link into the existing
+Search box. The playlist loads automatically after a short pause; the search arrow also
+loads it immediately. YouTube Music playlist links and video share links containing a
+`list` parameter are supported.
+
+YouTube Mix links load a snapshot of up to 50 tracks because their recommendations keep
+changing. Regular playlists load their full track list. Missing artist information is shown
+as Unknown artist; explicitly unavailable entries are skipped without blocking the other tracks.
+
+Preview the tracks, download all of them, or uncheck tracks to download a selection.
+Optionally save them to a collection, using the playlist title or a name of your choice.
+A collection with the same name is reused. Every download also appears in All downloads.
+Already saved audio is reused, and tracks already in the queue are not queued twice.
+
+Private or unavailable playlists show an error. Individual download failures can be retried
+from Downloads. Clear the search box or use Cancel to stop loading a playlist.
+
+Audio downloads exclude unused video/WebM entries from player responses before stream validation,
+so those rejected formats do not block available M4A audio. All M4A bitrates remain eligible for the
+original-quality selection. If YouTube rejects the audio or player request itself, Downloads
+shows that phase and HTTP 403; the app does not repeatedly send the denied request.
+
+In Downloads, pause, resume, or cancel individual tracks, or use the whole-queue controls.
+Pause keeps the received bytes; resume obtains a fresh stream URL and continues from the saved
+position. Cancel discards the unfinished audio. The short final save finishes before controls
+become available again. Paused tracks remain in the queue when Clear finished is used.
+The queue belongs to the current app session; a force-stop/restart does not restore it, and
+abandoned partial files are cleaned up when the next session starts downloading.
+
+On Android, a separate download notification shows the current song, percentage, and remaining
+track count, with Pause/Resume and Cancel actions. Allow notification permission when asked on
+Android 13 or newer. The download service uses the dataSync foreground service type; it pauses
+the queue if Android's background service time limit is reached. Playback uses its own notification.

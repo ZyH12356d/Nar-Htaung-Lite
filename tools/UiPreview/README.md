@@ -4,6 +4,11 @@ This development-only host compiles the app's actual Razor screens and styleshee
 It uses local artwork and fixture services; it never downloads music or contacts YouTube.
 Nothing in this project is packaged in the Android app.
 
+The Downloads fixtures include active, queued, paused, completed, failed, and cancelled cards.
+Check per-track and whole-queue pause/resume/cancel, the Paused filter, and Clear finished.
+These controls simulate queue state; production transfer and notification behavior is covered
+by the offline tests and the Android device checklist.
+
 From the repository root:
 
 ~~~powershell
@@ -32,6 +37,11 @@ while the library/player initializes and disappears as soon as initialization co
 
 The /preview/search-results route renders fixture search results, and /preview/review
 shows three phone screens together for visual review.
+
+The `/preview/playlist` route shows the playlist import view inside the actual Search page.
+Check selecting individual tracks, Select all/Deselect all, disabling collection saving,
+editing the collection name, and queuing the selection at phone widths. Its network and queue
+are simulated; the offline regression suite checks the production playlist importer and queue.
 
 Large-library previews are available at `/preview/library/100`, `/preview/library/500`,
 and `/preview/library/1000`. These use synthetic songs with two collections. Check that the
