@@ -17,6 +17,10 @@ membership does not copy audio. VideoId is indexed and stored separately from lo
 Older downloads recover IDs from the existing `title-videoId-guid` filename when possible.
 Unknown source IDs remain empty rather than being guessed.
 
+New audio uses a short ASCII `audio-videoId-guid.m4a` filename independent of the title's
+length or language. Complete titles remain in SQLite and the embedded audio tags. Keeping
+the source ID in the short filename still supports recovery when rebuilding a library.
+
 This supports future sharing of source IDs. No cloud, collection publishing, import, or streaming
 feature is introduced here.
 
@@ -58,6 +62,10 @@ or copying the queue, and queue rebuilding does not check every file on the UI t
 ## Deleting tracks
 
 Audio is renamed to a temporary deletion path before its database row is removed.
+Staging names use a hash of the original basename plus a GUID, in the same directory. They
+do not append characters to an already long title-based filename. Existing audio is not renamed
+until the user requests deletion. Recovery recognizes both these short names and the older
+`original-filename.delete-guid` names, including after app-data paths are relocated.
 If the database write fails, the original file is restored and UI state is retained.
 Startup also restores a staged file if an interruption occurred before the row was deleted.
 The database cascades the song's collection memberships.

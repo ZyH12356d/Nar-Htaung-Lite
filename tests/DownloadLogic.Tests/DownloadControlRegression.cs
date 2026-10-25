@@ -14,6 +14,44 @@ internal static class DownloadControlRegression
     private const string First = "jNQXAC9IVRw", Second = "aqz-KE-bpKQ", Third = "dQw4w9WgXcQ";
     private static byte[] Audio => File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures/audio-source.m4a"));
 
+    public static async Task LongTitlesAsync()
+    {
+        var bytes = Audio;
+        var title = string.Concat(Enumerable.Repeat("မြန်မာသီချင်း 🎵 / : ? ", 120)).TrimEnd();
+        await using var test = new ControlCase((id, token) => Task.FromResult(
+            new DownloadSource(new MemoryStream(bytes), bytes.Length, id)));
+        var collection = await test.Library.CreateCollectionAsync("Long titles", Array.Empty<string>());
+        await MainThread.InvokeOnMainThreadAsync(() =>
+        {
+            foreach (var id in new[] { First, Second, Third })
+                test.Service.Enqueue(new VideoSearchResult(id, title,
+                    new Author("UC_x5XG1OV2P6uZZ5FSM9Ttw", "Artist"), null, Array.Empty<Thumbnail>()), new[] { collection.Id });
+        });
+        await test.WaitSettledAsync();
+        Check(test.Service.Downloads.All(d => d.Status == DownloadStatus.Completed) && test.Library.Songs.Count == 3,
+            "Long Unicode titles could not be downloaded.");
+        Check(test.Library.Songs.Select(s => s.FilePath).Distinct().Count() == 3,
+            "Matching titles collided on disk.");
+        foreach (var song in test.Library.Songs)
+        {
+            var name = Path.GetFileName(song.FilePath);
+            Check(name.Length <= 60 && name.All(char.IsAscii) && Path.GetExtension(name) == ".m4a",
+                "Download storage names grew with the displayed title or lost their container extension.");
+            using var tagged = TagLib.File.Create(song.FilePath);
+            Check(song.Title == title, "Short storage names truncated the library title.");
+            Check(tagged.Tag.Title == title,
+                $"The complete title was not embedded (expected {title.Length} characters, got {tagged.Tag.Title?.Length ?? 0}).");
+            Check(tagged.Properties.AudioBitrate > 0, "The downloaded audio was changed or could not be decoded.");
+            var inferred = new Song { FilePath = song.FilePath };
+            await ArtworkFiles.PrepareLegacyAsync(test.Root, inferred);
+            Check(inferred.VideoId == song.VideoId, "Short names lost the video ID used when rebuilding a library.");
+        }
+        Check(test.Library.GetCollectionSongs(collection.Id).Count() == 3, "Short names broke collection membership.");
+        await test.Library.DeleteSongsAsync(test.Library.Songs.ToArray());
+        Check(test.Library.Songs.Count == 0 && !Directory.EnumerateFiles(test.Root, "*.m4a").Any(),
+            "Downloads with long titles could not be deleted.");
+    }
+
     public static async Task PauseResumeAsync()
     {
         var bytes = Audio;

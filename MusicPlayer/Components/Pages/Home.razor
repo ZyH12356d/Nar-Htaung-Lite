@@ -7,7 +7,6 @@
         <div><p class="eyebrow">YOUR PERSONAL SOUNDTRACK</p><h1>Music for<br /><span class="accent-text">your moments.</span></h1><p class="page-description">Your favorites. Saved here. Always with you.</p></div>
         <div class="hero-record" aria-hidden="true"><div><AppIcon Name="wave" Size="36" /></div></div>
     </div>
-    @if (!string.IsNullOrEmpty(_libraryError)) { <div class="notice notice-error" role="alert">@_libraryError</div> }
     @if (_loading)
     {
         <div class="loading-state" role="status"><span class="spinner"></span>Opening your library…</div>
@@ -33,11 +32,15 @@
             </div>
         </section>
         <section aria-labelledby="tracks-title">
-            <div class="section-heading"><h2 id="tracks-title">All tracks <span class="count-label">@LibraryService.Songs.Count</span></h2></div>
+            <div class="section-heading"><h2 id="tracks-title">All tracks <span class="count-label">@LibraryService.Songs.Count</span></h2>@if (!_selectingSongs) { <button class="text-button" @onclick="() => _selectingSongs = true">Select tracks</button> }</div>
             <label class="search-field library-filter"><AppIcon Name="search" Size="19" /><input type="search" aria-label="Filter your library" placeholder="Find something in your library" @bind="Filter" @bind:event="oninput" /></label>
+            @if (_selectingSongs)
+            {
+                <SelectionToolbar Count="_selectedSongIds.Count" Total="FilteredSongs.Count" AllSelected="@(FilteredSongs.Count > 0 && _selectedSongIds.Count == FilteredSongs.Count)" Busy="_deleting" OnToggleAll="ToggleAllSongs" OnDelete="AskDeleteSelected" OnCancel="CancelSelection" />
+            }
             <div class="track-list virtual-track-list">
                 <Virtualize Items="FilteredSongs" Context="song" ItemSize="71" OverscanCount="4">
-                    <TrackRow @key="song.FilePath" Song="song" Active="@(PlayerService.CurrentSong?.FilePath == song.FilePath)" Playing="PlayerService.IsPlaying" OnPlay="PlayAndExpand" OnDelete="AskDelete" />
+                    <TrackRow @key="song.FilePath" Song="song" Active="@(PlayerService.CurrentSong?.FilePath == song.FilePath)" Playing="PlayerService.IsPlaying" OnPlay="PlayAndExpand" OnDelete="AskDelete" Selecting="_selectingSongs" Selected="@_selectedSongIds.Contains(song.Id)" OnToggleSelection="ToggleSong" Busy="_deleting" />
                 </Virtualize>
             </div>
             @if (!FilteredSongs.Any()) { <p class="inline-empty">No tracks match “@_filter”.</p> }
@@ -46,12 +49,7 @@
     @if (!_loading && !LibraryService.Songs.Any()) { <CollectionShelf /> }
 </section>
 
-@if (_songToDelete is not null)
+@if (_pendingDelete is not null)
 {
-    <div class="modal-backdrop" @onclick="CancelDelete">
-        <section class="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="delete-title" @onclick:stopPropagation="true">
-            <span class="empty-icon danger"><AppIcon Name="trash" Size="26" /></span><h2 id="delete-title">Remove this track?</h2><p>“@_songToDelete.Title” will be deleted from your device.</p>
-            <div class="dialog-actions"><button class="button button-secondary" @onclick="CancelDelete">Keep track</button><button class="button button-danger" @onclick="ConfirmDelete">Delete track</button></div>
-        </section>
-    </div>
+    <DeleteTracksDialog Count="_pendingDelete.Length" Busy="_deleting" Error="@_deleteError" OnCancel="CancelDelete" OnConfirm="ConfirmDelete" />
 }

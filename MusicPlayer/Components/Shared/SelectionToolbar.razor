@@ -1,0 +1,19 @@
+<div class="selection-toolbar" role="group" aria-label="Selection controls">
+    <span role="status">@Count selected</span>
+    <div class="selection-actions">
+        <button class="text-button" @onclick="OnToggleAll" disabled="@(Busy || Total == 0)">@(AllSelected ? "Deselect all" : "Select all")</button>
+        <button class="button button-danger small-button" @onclick="OnDelete" disabled="@(Busy || Count == 0)"><AppIcon Name="trash" Size="16" />@ActionLabel</button>
+        <button class="text-button" @onclick="OnCancel" disabled="@Busy">Cancel</button>
+    </div>
+</div>
+
+@code {
+    [Parameter] public int Count { get; set; }
+    [Parameter] public int Total { get; set; }
+    [Parameter] public bool AllSelected { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public string ActionLabel { get; set; } = "Delete selected";
+    [Parameter] public EventCallback OnToggleAll { get; set; }
+    [Parameter] public EventCallback OnDelete { get; set; }
+    [Parameter] public EventCallback OnCancel { get; set; }
+}

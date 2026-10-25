@@ -13,19 +13,27 @@
     @if (!string.IsNullOrEmpty(Library.CollectionError)) { <div class="notice notice-error" role="alert">@Library.CollectionError</div> }
     @if (!_showDetail)
     {
-        <div class="section-heading"><h2>Your shelves <span class="count-label">@(Library.Collections.Count + 1)</span></h2><button class="button button-secondary collection-create" @onclick="OpenCreate" disabled="@(!string.IsNullOrEmpty(Library.CollectionError))"><AppIcon Name="plus" Size="18" />Create collection</button></div>
+        <div class="section-heading collection-shelves-heading"><h2>Your shelves <span class="count-label">@(Library.Collections.Count + 1)</span></h2><div class="collection-heading-actions">@if (Library.Collections.Any() && !_selectingCollections) { <button class="text-button" @onclick="() => _selectingCollections = true">Select collections</button> }<button class="button button-secondary collection-create" @onclick="OpenCreate" disabled="@(!string.IsNullOrEmpty(Library.CollectionError))"><AppIcon Name="plus" Size="18" />Create collection</button></div></div>
+        @if (_selectingCollections)
+        {
+            <SelectionToolbar Count="_selectedCollectionIds.Count" Total="Library.Collections.Count" AllSelected="@(Library.Collections.Count > 0 && _selectedCollectionIds.Count == Library.Collections.Count)" Busy="_deleting" OnToggleAll="ToggleAllCollections" OnDelete="AskDeleteSelectedCollections" OnCancel="CancelCollectionSelection" />
+        }
         <div class="collection-grid">
-            <button class="collection-card default-collection" @onclick="() => OpenCollection(null)">
+            <button class="collection-card default-collection" @onclick="() => OpenCollection(null)" disabled="@_selectingCollections">
                 <div class="default-collection-art"><AppIcon Name="download" Size="42" /><span>ALWAYS HERE</span></div>
                 <span class="collection-card-copy"><span class="collection-kind">DEFAULT COLLECTION</span><strong>All downloads</strong><span>@TrackCount(Library.Songs.Count) · Added automatically</span></span>
             </button>
             @foreach (var collection in Library.Collections)
             {
                 var tracks = Library.GetCollectionSongs(collection.Id).ToList();
-                <button class="collection-card" @key="collection.Id" @onclick="() => OpenCollection(collection.Id)">
-                    <TrackArtwork Source="@tracks.FirstOrDefault()?.ArtworkSource" Title="@collection.Name" />
-                    <span class="collection-card-copy"><span class="collection-kind">YOUR COLLECTION</span><strong>@collection.Name</strong><span>@TrackCount(tracks.Count)</span></span>
-                </button>
+                <div class="collection-entry @(_selectedCollectionIds.Contains(collection.Id) ? "is-selected" : "")" @key="collection.Id">
+                    <button class="collection-card" @onclick="() => CollectionClicked(collection)" aria-label="@($"{(_selectingCollections ? "Select" : "Open")} {collection.Name} collection")">
+                        <TrackArtwork Source="@tracks.FirstOrDefault()?.ArtworkSource" Title="@collection.Name" />
+                        <span class="collection-card-copy"><span class="collection-kind">YOUR COLLECTION</span><strong>@collection.Name</strong><span>@TrackCount(tracks.Count)</span></span>
+                    </button>
+                    @if (_selectingCollections) { <label class="collection-select"><input type="checkbox" checked="@_selectedCollectionIds.Contains(collection.Id)" @onchange="() => ToggleCollection(collection.Id)" aria-label="Select @collection.Name" disabled="@_deleting" /></label> }
+                    else { <button class="icon-button collection-delete" @onclick="() => AskDeleteCollection(collection)" aria-label="Delete collection: @collection.Name"><AppIcon Name="trash" Size="18" /></button> }
+                </div>
             }
         </div>
         @if (!Library.Collections.Any()) { <div class="collection-tip"><AppIcon Name="library" Size="23" /><p>A soundtrack for a late night, a trip, or your everyday.<br /><strong>Create a collection and add songs from All downloads.</strong></p></div> }
@@ -39,20 +47,19 @@
             <div class="collection-play-actions">
                 <button class="button button-primary small-button" @onclick="Shuffle" disabled="@(!SelectedSongs.Any())" aria-label="Shuffle @SelectedName"><AppIcon Name="shuffle" Size="17" />Shuffle</button>
                 @if (_selectedId is not null) { <button class="button button-secondary small-button" @onclick="OpenAdd"><AppIcon Name="plus" Size="18" />Add songs</button> }
+                @if (SelectedSongs.Any() && !_selectingTracks) { <button class="text-button" @onclick="() => _selectingTracks = true">Select tracks</button> }
+                @if (_selectedId is not null) { <button class="text-button danger-text" @onclick="DeleteCurrentCollection"><AppIcon Name="trash" Size="16" />Delete collection</button> }
             </div>
         </div>
         @if (SelectedSongs.Any())
         {
+            @if (_selectingTracks)
+            {
+                <SelectionToolbar Count="_selectedTrackIds.Count" Total="SelectedSongs.Count" AllSelected="@(_selectedTrackIds.Count == SelectedSongs.Count)" Busy="_deleting" OnToggleAll="ToggleAllTracks" OnDelete="AskDeleteSelectedTracks" OnCancel="CancelTrackSelection" ActionLabel="@(_selectedId is null ? "Delete selected" : "Remove selected")" />
+            }
             <div class="track-list virtual-track-list">
                 <Virtualize Items="SelectedSongs" Context="song" ItemSize="71" OverscanCount="4">
-                    @if (_selectedId is null)
-                    {
-                        <TrackRow Song="song" Active="@(Player.CurrentSong?.FilePath == song.FilePath)" Playing="Player.IsPlaying" OnPlay="Play" />
-                    }
-                    else
-                    {
-                        <TrackRow Song="song" Active="@(Player.CurrentSong?.FilePath == song.FilePath)" Playing="Player.IsPlaying" OnPlay="Play" OnDelete="Remove" ActionLabel="Remove from collection:" ActionIcon="minus" />
-                    }
+                    <TrackRow @key="song.FilePath" Song="song" Active="@(Player.CurrentSong?.FilePath == song.FilePath)" Playing="Player.IsPlaying" OnPlay="Play" OnDelete="AskDeleteTrack" ActionLabel="@(_selectedId is null ? "Delete" : "Remove from collection:")" ActionIcon="@(_selectedId is null ? "trash" : "minus")" Selecting="_selectingTracks" Selected="@_selectedTrackIds.Contains(song.Id)" OnToggleSelection="ToggleTrack" Busy="_deleting" />
                 </Virtualize>
             </div>
         }
@@ -76,6 +83,7 @@
             @if (AvailableSongs.Any())
             {
                 <label class="search-field collection-filter"><AppIcon Name="search" Size="18" /><input type="search" aria-label="Filter songs to add" placeholder="Find a saved song" @bind="Filter" @bind:event="oninput" /></label>
+                <div class="picker-select-all"><button type="button" class="text-button" @onclick="ToggleAllAvailable" disabled="@(_saving || FilteredAvailableSongs.Count == 0)">@(AllAvailableSelected ? "Deselect all" : "Select all")</button></div>
                 <div class="song-picker">
                     <Virtualize Items="FilteredAvailableSongs" Context="song" ItemSize="64" OverscanCount="3">
                         <label class="picker-row" @key="song.FilePath"><input type="checkbox" checked="@_chosen.Contains(song.FilePath)" @onchange="() => Toggle(song.FilePath)" disabled="@_saving" /><TrackArtwork Source="@song.ArtworkSource" Title="@song.Title" Class="track-cover" /><span><strong>@song.Title</strong><small>@song.Author</small></span></label>
@@ -90,20 +98,39 @@
     </AppDialog>
 }
 
+@if (_pendingTracks is not null)
+{
+    <DeleteTracksDialog Count="_pendingTracks.Length" RemoveOnly="@(_pendingTrackCollectionId is not null)" CollectionName="@_pendingTrackCollectionName" Busy="_deleting" Error="@_deleteError" OnCancel="CloseDelete" OnConfirm="ConfirmTrackDelete" />
+}
+@if (_pendingCollections is not null)
+{
+    <DeleteCollectionsDialog Collections="_pendingCollections" SongCount="_pendingCollectionSongIds.Count" Busy="_deleting" Error="@_deleteError" OnCancel="CloseDelete" OnConfirm="ConfirmCollectionDelete" />
+}
+
 @code {
     [Parameter] public string? CollectionId { get; set; }
     private bool _showDetail, _editing, _creating, _saving;
     private string? _selectedId;
     private string _name = "", _filter = "", _editorError = "", _pageError = "";
     private readonly HashSet<string> _chosen = new();
+    private readonly HashSet<string> _selectedTrackIds = new(), _selectedCollectionIds = new();
+    private HashSet<string> _pendingCollectionSongIds = new();
+    private bool _selectingTracks, _selectingCollections, _deleting;
+    private Song[]? _pendingTracks;
+    private MusicCollection[]? _pendingCollections;
+    private string? _pendingTrackCollectionId;
+    private string _pendingTrackCollectionName = "", _deleteError = "";
     private string SelectedName => _selectedId is null ? "All downloads" : Library.Collections.FirstOrDefault(c => c.Id == _selectedId)?.Name ?? "Collection";
     private List<Song> SelectedSongs = new(), AvailableSongs = new(), FilteredAvailableSongs = new();
     private string Filter { get => _filter; set { _filter = value; ApplyAvailableFilter(); } }
     private void UpdateSongLists()
     {
         SelectedSongs = Library.GetCollectionSongs(_selectedId).ToList();
+        _selectedTrackIds.IntersectWith(SelectedSongs.Select(s => s.Id));
+        _selectedCollectionIds.IntersectWith(Library.Collections.Select(c => c.Id));
         var included = _creating ? new HashSet<string>() : SelectedSongs.Select(s => s.FilePath).ToHashSet();
         AvailableSongs = Library.Songs.Where(s => !included.Contains(s.FilePath)).ToList();
+        _chosen.IntersectWith(AvailableSongs.Select(s => s.FilePath));
         ApplyAvailableFilter();
     }
     private void ApplyAvailableFilter() => FilteredAvailableSongs = AvailableSongs.Where(s =>
@@ -119,13 +146,22 @@
     }
     protected override async Task OnParametersSetAsync()
     {
+        CancelTrackSelection();
+        CancelCollectionSelection();
+        if (!_deleting) CloseDelete();
         _showDetail = CollectionId is not null;
         if (!_showDetail) return;
         _selectedId = CollectionId == "default" ? null : CollectionId;
+        if (_selectedId is not null && !Library.Collections.Any(c => c.Id == _selectedId)) { BackToCollections(); return; }
         UpdateSongLists();
         await Player.SelectCollectionAsync(_selectedId);
     }
-    private void Refresh() => _ = InvokeAsync(() => { UpdateSongLists(); StateHasChanged(); });
+    private void Refresh() => _ = InvokeAsync(() =>
+    {
+        UpdateSongLists();
+        if (_showDetail && _selectedId is not null && !Library.Collections.Any(c => c.Id == _selectedId)) BackToCollections();
+        StateHasChanged();
+    });
     private void PlayerChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
         if (e.PropertyName is nameof(Player.CurrentSong) or nameof(Player.IsPlaying)) Refresh();
@@ -137,6 +173,12 @@
     private void OpenEditor() { _name = ""; _filter = ""; _chosen.Clear(); _editorError = ""; UpdateSongLists(); _editing = true; }
     private void CloseEditor() { if (!_saving) _editing = false; }
     private void Toggle(string path) { if (!_chosen.Add(path)) _chosen.Remove(path); }
+    private bool AllAvailableSelected => FilteredAvailableSongs.Count > 0 && FilteredAvailableSongs.All(s => _chosen.Contains(s.FilePath));
+    private void ToggleAllAvailable()
+    {
+        if (AllAvailableSelected) _chosen.ExceptWith(FilteredAvailableSongs.Select(s => s.FilePath));
+        else _chosen.UnionWith(FilteredAvailableSongs.Select(s => s.FilePath));
+    }
     private async Task Save()
     {
         if (_saving) return;
@@ -154,11 +196,76 @@
         catch (Exception ex) { _editorError = ex.Message; }
         finally { _saving = false; }
     }
-    private async Task Remove(Song song)
+    private void ToggleTrack(Song song) { if (!_selectedTrackIds.Add(song.Id)) _selectedTrackIds.Remove(song.Id); }
+    private void ToggleAllTracks()
     {
-        if (_selectedId is null) return;
-        try { await Library.RemoveSongFromCollectionAsync(_selectedId, song.FilePath); }
-        catch (Exception ex) { _pageError = $"Could not remove the song. {ex.Message}"; }
+        if (_selectedTrackIds.Count == SelectedSongs.Count) _selectedTrackIds.Clear();
+        else _selectedTrackIds.UnionWith(SelectedSongs.Select(s => s.Id));
+    }
+    private void CancelTrackSelection() { _selectingTracks = false; _selectedTrackIds.Clear(); }
+    private void AskDeleteTrack(Song song) => AskDeleteTracks(new[] { song });
+    private void AskDeleteSelectedTracks() => AskDeleteTracks(SelectedSongs.Where(s => _selectedTrackIds.Contains(s.Id)).ToArray());
+    private void AskDeleteTracks(Song[] songs)
+    {
+        if (songs.Length == 0) return;
+        _pendingTracks = songs;
+        _pendingTrackCollectionId = _selectedId;
+        _pendingTrackCollectionName = SelectedName;
+        _deleteError = "";
+    }
+    private void ToggleCollection(string id) { if (!_selectedCollectionIds.Add(id)) _selectedCollectionIds.Remove(id); }
+    private void CollectionClicked(MusicCollection collection)
+    {
+        if (_selectingCollections) ToggleCollection(collection.Id);
+        else OpenCollection(collection.Id);
+    }
+    private void ToggleAllCollections()
+    {
+        if (_selectedCollectionIds.Count == Library.Collections.Count) _selectedCollectionIds.Clear();
+        else _selectedCollectionIds.UnionWith(Library.Collections.Select(c => c.Id));
+    }
+    private void CancelCollectionSelection() { _selectingCollections = false; _selectedCollectionIds.Clear(); }
+    private void AskDeleteCollection(MusicCollection collection) => AskDeleteCollections(new[] { collection });
+    private void DeleteCurrentCollection()
+    {
+        if (Library.Collections.FirstOrDefault(c => c.Id == _selectedId) is { } collection) AskDeleteCollection(collection);
+    }
+    private void AskDeleteSelectedCollections() => AskDeleteCollections(Library.Collections.Where(c => _selectedCollectionIds.Contains(c.Id)).ToArray());
+    private void AskDeleteCollections(MusicCollection[] collections)
+    {
+        if (collections.Length == 0) return;
+        _pendingCollections = collections;
+        var paths = collections.SelectMany(c => c.SongPaths).ToHashSet();
+        _pendingCollectionSongIds = Library.Songs.Where(s => paths.Contains(s.FilePath)).Select(s => s.Id).ToHashSet();
+        _deleteError = "";
+    }
+    private void CloseDelete() { if (!_deleting) { _pendingTracks = null; _pendingCollections = null; } }
+    private async Task ConfirmTrackDelete()
+    {
+        if (_deleting || _pendingTracks is null) return;
+        _deleting = true; _deleteError = "";
+        try
+        {
+            if (_pendingTrackCollectionId is null) await Library.DeleteSongsAsync(_pendingTracks);
+            else await Library.RemoveSongsFromCollectionAsync(_pendingTrackCollectionId, _pendingTracks.Select(s => s.FilePath));
+            _pendingTracks = null;
+            CancelTrackSelection();
+        }
+        catch (Exception ex) { _deleteError = $"Could not remove the selected tracks. {ex.Message}"; }
+        finally { _deleting = false; }
+    }
+    private async Task ConfirmCollectionDelete(bool deleteSongs)
+    {
+        if (_deleting || _pendingCollections is null) return;
+        _deleting = true; _deleteError = "";
+        try
+        {
+            await Library.DeleteCollectionsAsync(_pendingCollections.Select(c => c.Id), deleteSongs, _pendingCollectionSongIds);
+            _pendingCollections = null;
+            CancelCollectionSelection();
+        }
+        catch (Exception ex) { _deleteError = $"Could not delete the selected collections. {ex.Message}"; }
+        finally { _deleting = false; }
     }
     private async Task Play(Song song)
     {

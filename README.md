@@ -5,6 +5,22 @@ line highlighting, automatic scrolling, and tap-to-seek. Choose lyrics lets you 
 and correct uncertain YouTube title matches. Confirmed matches work offline, and Timing
 adjusts for video intros. See [Lyrics](docs/Lyrics.md) for matching, API, and device checks.
 
+New downloads use short, unique storage filenames. Full song titles stay in the library and
+audio tags. Deletion uses short staging names too, so older downloads with long filenames
+can still be removed, rolled back after a failed save, or recovered after an interrupted delete.
+
+Use Select tracks on Home or in All downloads to delete several downloaded songs at once.
+Select all includes the entire current list, including tracks outside the visible scroll window.
+On Home it applies to the current search filter; changing the filter clears the selection.
+Confirming deletes those songs from the device and all collections. Cancel keeps the selection.
+
+On the Collections screen, select several collections or use an individual collection's delete
+button. The confirmation defaults to keeping downloaded songs, or you can choose to delete
+their songs from the device and every collection. Shared songs are counted and deleted once.
+All downloads is built in and cannot be deleted. Inside a custom collection, Remove selected
+only removes membership and keeps downloaded audio. The add/create song picker also has Select all.
+Batch changes commit together, and a failed database write restores the staged audio.
+
 To download a YouTube playlist in Nar Htaung Lite, paste its share link into the existing
 Search box. The playlist loads automatically after a short pause; the search arrow also
 loads it immediately. YouTube Music playlist links and video share links containing a

@@ -131,45 +131,5 @@ public partial class LibraryService
         finally { _mutationLock.Release(); }
     }
 
-    public async Task DeleteSongAsync(Song song)
-    {
-        await LoadLibraryAsync();
-        await _mutationLock.WaitAsync();
-        var staged = song.FilePath + ".delete-" + Guid.NewGuid().ToString("N");
-        var moved = false;
-        try
-        {
-            // Stage the file so a failed database transaction can restore it.
-            moved = await Task.Run(() =>
-            {
-                if (!File.Exists(song.FilePath)) return false;
-                File.Move(song.FilePath, staged);
-                return true;
-            });
-            try { await _database.DeleteSongAsync(song.Id); }
-            catch
-            {
-                if (moved) await Task.Run(() => File.Move(staged, song.FilePath));
-                throw;
-            }
-            await MainThread.InvokeOnMainThreadAsync(() =>
-            {
-                Songs.Remove(song);
-                foreach (var collection in Collections) collection.SongPaths.Remove(song.FilePath);
-                RebuildCollectionIndex();
-                QueueChanged?.Invoke();
-                LibraryUpdated?.Invoke();
-            });
-            await Task.Run(() =>
-            {
-                try
-                {
-                    if (moved) File.Delete(staged);
-                    if (ArtworkFiles.IsManagedPath(_root, song.ThumbnailPath)) File.Delete(song.ThumbnailPath);
-                }
-                catch (IOException ex) { Console.WriteLine($"Could not remove a deleted track's files: {ex.Message}"); }
-            });
-        }
-        finally { _mutationLock.Release(); }
-    }
+    public Task DeleteSongAsync(Song song) => DeleteSongsAsync(new[] { song });
 }

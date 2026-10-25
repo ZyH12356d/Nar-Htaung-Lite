@@ -4,6 +4,15 @@ Lyrics checks cover Burmese-safe normalization, collaboration and reversed YouTu
 missing artist/description credits, recording/version rejection, LRC timestamps and offsets,
 seeking backwards, API errors/cancellation/Retry-After, aliases, and offline match persistence.
 
+Long-filename checks reproduce the old suffix overflowing a filesystem component, delete
+existing near-limit ASCII and Burmese filenames, verify rollback/restart recovery and backup
+relocation, and download long Unicode titles with unchanged title tags and unique short paths.
+
+Batch deletion checks cover selected/all songs, duplicate and stale song identities, overlapping
+collections with keep/delete-song choices, unselected audio and cover retention, rollback after
+database failures, atomic membership removal, restart persistence, confirmation snapshots,
+blocked writes, and deleting currently playing songs or collections without stale playback.
+
 Audio access checks reproduce a 403 from an unused video format through the real YoutubeClient,
 then verify that the production HTTP handler avoids video/WebM probes while retaining the
 highest-bitrate original M4A and byte-range resume. Real audio/player denials stay failures,

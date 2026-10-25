@@ -1,0 +1,26 @@
+@using MusicPlayer.Models
+
+<AppDialog Title="@(Collections.Count == 1 ? "Delete this collection?" : $"Delete {Collections.Count} collections?")" OnClose="OnCancel" Busy="Busy">
+    <p class="dialog-description">@(Collections.Count == 1 ? $"“{Collections[0].Name}” will be removed." : $"{Collections.Count} selected collections will be removed.") Choose what happens to their downloaded songs.</p>
+    <fieldset class="delete-options" disabled="@Busy">
+        <legend class="sr-only">Downloaded songs</legend>
+        <label class="delete-option"><input type="radio" name="@_choiceName" checked="@(!_deleteSongs)" @onchange="() => _deleteSongs = false" /><span><strong>Keep downloaded songs</strong><small>Delete only the @(Collections.Count == 1 ? "collection" : "collections"). All songs stay in All downloads and their other collections.</small></span></label>
+        <label class="delete-option"><input type="radio" name="@_choiceName" checked="@_deleteSongs" @onchange="() => _deleteSongs = true" /><span><strong>Delete downloaded songs too</strong><small>@SongCount @(SongCount == 1 ? "track" : "tracks") will be deleted from your device and every collection, including songs shared with other collections.</small></span></label>
+    </fieldset>
+    @if (!string.IsNullOrEmpty(Error)) { <p class="notice notice-error" role="alert">@Error</p> }
+    <div class="collection-dialog-actions">
+        <button class="button button-secondary" @onclick="OnCancel" disabled="@Busy" autofocus>Cancel</button>
+        <button class="button button-danger" @onclick="() => OnConfirm.InvokeAsync(_deleteSongs)" disabled="@Busy">@(Busy ? "Deleting…" : Collections.Count == 1 ? "Delete collection" : "Delete collections")</button>
+    </div>
+</AppDialog>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<MusicCollection> Collections { get; set; } = Array.Empty<MusicCollection>();
+    [Parameter] public int SongCount { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public string? Error { get; set; }
+    [Parameter] public EventCallback OnCancel { get; set; }
+    [Parameter] public EventCallback<bool> OnConfirm { get; set; }
+    private readonly string _choiceName = "delete-songs-" + Guid.NewGuid().ToString("N");
+    private bool _deleteSongs;
+}

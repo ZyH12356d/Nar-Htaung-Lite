@@ -109,6 +109,8 @@ public class PlayerService : INotifyPropertyChanged, IDisposable
 
     private void ReplaceQueue()
     {
+        if (ActiveCollectionId is not null && !_library.Collections.Any(c => c.Id == ActiveCollectionId))
+            ActiveCollectionId = null;
         _playlist = Array.AsReadOnly(_library.GetCollectionSongs(ActiveCollectionId)
             .DistinctBy(s => s.FilePath).ToArray());
         _songIndex = _playlist.Select((song, index) => (song, index)).ToDictionary(x => x.song.FilePath, x => x.index);
@@ -165,7 +167,7 @@ public class PlayerService : INotifyPropertyChanged, IDisposable
             Duration = CurrentPosition = _resumePosition = 0;
             Preferences.Set("LastSongPath", song.FilePath);
             Preferences.Set("LastSongPosition", 0.0);
-            _audioStream = File.OpenRead(song.FilePath);
+            _audioStream = new FileStream(song.FilePath, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
             _audioPlayer = _audioManager.CreatePlayer(_audioStream);
             _audioPlayer.PlaybackEnded += OnPlaybackEnded;
             Duration = _audioPlayer.Duration;

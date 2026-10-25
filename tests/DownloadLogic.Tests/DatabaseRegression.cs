@@ -61,7 +61,10 @@ internal static class DatabaseRegression
             await File.ReadAllTextAsync(Path.Combine(files.Root, "collections.json")) == collectionsJson, "Migration changed recovery copies.");
     }
 
-    public static async Task DatabaseRelocationAsync()
+    public static Task DatabaseRelocationAsync() => DatabaseRelocationAsync(shortDeletionNames: false);
+    public static Task ShortDeletionRelocationAsync() => DatabaseRelocationAsync(shortDeletionNames: true);
+
+    private static async Task DatabaseRelocationAsync(bool shortDeletionNames)
     {
         using var files = new DownloadCase();
         var database = new LibraryDatabase(files.Root);
@@ -70,7 +73,8 @@ internal static class DatabaseRegression
         var song = new Song { Title = "Restored favorite", VideoId = "jNQXAC9IVRw", FilePath = Path.Combine(previousRoot, "saved.m4a") };
         var restoredPath = Path.Combine(files.Root, "saved.m4a");
         // Also cover an interrupted deletion whose staged file was restored with the backup.
-        var staged = restoredPath + ".delete-" + Guid.NewGuid().ToString("N");
+        var staged = shortDeletionNames ? AudioFilePaths.CreateDeletionPath(restoredPath)
+            : restoredPath + ".delete-" + Guid.NewGuid().ToString("N");
         await File.WriteAllTextAsync(staged, "restored audio");
         var cover = await ArtworkFiles.WriteAsync(files.Root, song,
             new CoverArt(Convert.FromBase64String(ArtworkRegression.DataUrl.Split(',')[1]), "image/png"));

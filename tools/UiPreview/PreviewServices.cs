@@ -45,8 +45,31 @@ public class LibraryService
         Collections.Add(collection); LibraryUpdated?.Invoke(); return Task.FromResult(collection);
     }
     public Task AddSongsToCollectionAsync(string id, IEnumerable<string> paths) { var c = Collections.Single(c => c.Id == id); c.SongPaths = c.SongPaths.Concat(paths).Distinct().ToList(); LibraryUpdated?.Invoke(); return Task.CompletedTask; }
-    public Task RemoveSongFromCollectionAsync(string id, string path) { Collections.Single(c => c.Id == id).SongPaths.Remove(path); LibraryUpdated?.Invoke(); return Task.CompletedTask; }
-    public Task DeleteSongAsync(Song song) { Songs.Remove(song); foreach (var c in Collections) c.SongPaths.Remove(song.FilePath); LibraryUpdated?.Invoke(); return Task.CompletedTask; }
+    public Task RemoveSongFromCollectionAsync(string id, string path) => RemoveSongsFromCollectionAsync(id, new[] { path });
+    public Task RemoveSongsFromCollectionAsync(string id, IEnumerable<string> paths)
+    {
+        var selected = paths.ToHashSet();
+        Collections.Single(c => c.Id == id).SongPaths.RemoveAll(selected.Contains);
+        LibraryUpdated?.Invoke(); return Task.CompletedTask;
+    }
+    public Task DeleteSongAsync(Song song) => DeleteSongsAsync(new[] { song });
+    public Task DeleteSongsAsync(IEnumerable<Song> songs)
+    {
+        var ids = songs.Select(s => s.Id).ToHashSet();
+        foreach (var song in Songs.Where(s => ids.Contains(s.Id)).ToArray())
+        { Songs.Remove(song); foreach (var c in Collections) c.SongPaths.Remove(song.FilePath); }
+        LibraryUpdated?.Invoke(); return Task.CompletedTask;
+    }
+    public async Task DeleteCollectionsAsync(IEnumerable<string> collectionIds, bool deleteSongs, IEnumerable<string>? confirmedSongIds = null)
+    {
+        var ids = collectionIds.ToHashSet();
+        var collections = Collections.Where(c => ids.Contains(c.Id)).ToArray();
+        var paths = collections.SelectMany(c => c.SongPaths).ToHashSet();
+        var confirmed = confirmedSongIds?.ToHashSet();
+        if (deleteSongs) await DeleteSongsAsync(Songs.Where(s => paths.Contains(s.FilePath) && (confirmed is null || confirmed.Contains(s.Id))).ToArray());
+        foreach (var collection in collections) Collections.Remove(collection);
+        LibraryUpdated?.Invoke();
+    }
     public void Clear() { Songs.Clear(); Collections.Clear(); LibraryUpdated?.Invoke(); }
 }
 public class PlayerService : INotifyPropertyChanged, IDisposable
@@ -71,6 +94,7 @@ public class PlayerService : INotifyPropertyChanged, IDisposable
     private void Changed([CallerMemberName] string? name = null) => PropertyChanged?.Invoke(this, new(name));
     private void ReplaceQueue()
     {
+        if (ActiveCollectionId is not null && !_library.Collections.Any(c => c.Id == ActiveCollectionId)) ActiveCollectionId = null;
         Playlist = _library.GetCollectionSongs(ActiveCollectionId).ToList().AsReadOnly();
         Changed(nameof(Playlist)); Changed(nameof(ActiveCollectionId)); Changed(nameof(ActiveCollectionName));
     }

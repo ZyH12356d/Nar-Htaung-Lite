@@ -7,7 +7,11 @@
     {
         <div class="now-playing-body">
             <div hidden="@_lyricsExpanded" inert="@_lyricsExpanded">
-            <div class="player-artwork"><TrackArtwork Source="@song.ArtworkSource" Title="@song.Title" Eager="true" /><span class="artwork-shadow"></span></div>
+            <div class="player-artwork">
+                <div class="player-disc @(Player.IsPlaying ? "is-playing" : "")">
+                    <TrackArtwork Source="@song.ArtworkSource" Title="@song.Title" Eager="true" />
+                </div>
+            </div>
             <div class="now-playing-copy"><p class="eyebrow">@(Player.IsPlaying ? "LET IT PLAY" : "TAKE YOUR TIME")</p><h1>@song.Title</h1><p>@song.Author</p></div>
             <ProgressBar Active="@(!_lyricsExpanded)" />
             <div class="playback-controls">

@@ -7,6 +7,12 @@ Search `plain`, `missing`, or `busy` to exercise unsynced, no-result, and provid
 Check at 320/390 px, landscape, and desktop widths. Fixture words are original sample text;
 the preview never contacts LRCLIB or YouTube, and its temporary lyrics cache is per session.
 
+Check Select tracks on Home and All downloads, Select all/Deselect all, a filtered selection,
+cancelled confirmation, and deleting the selection. Select collections excludes All downloads.
+Test both keep/delete downloaded-song choices, deleting an empty collection, and removing
+several members from a custom collection while retaining All downloads. The add/create picker
+has its own Select all. Reloading resets these fixture-only changes.
+
 This development-only host compiles the app's actual Razor screens and stylesheet.
 It uses local artwork and fixture services; it never downloads music or contacts YouTube.
 Nothing in this project is packaged in the Android app.

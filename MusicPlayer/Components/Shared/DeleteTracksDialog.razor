@@ -1,0 +1,19 @@
+<AppDialog Title="@(RemoveOnly ? $"Remove {TrackCount}?" : $"Delete {TrackCount}?")" OnClose="OnCancel" Busy="Busy">
+    <p class="dialog-description">@if (RemoveOnly) { <span>The selected tracks will leave “@CollectionName”. The downloads and their other collections will stay.</span> } else { <span>The selected tracks will be deleted from your device and every collection.</span> }</p>
+    @if (!string.IsNullOrEmpty(Error)) { <p class="notice notice-error" role="alert">@Error</p> }
+    <div class="collection-dialog-actions">
+        <button class="button button-secondary" @onclick="OnCancel" disabled="@Busy" autofocus>Cancel</button>
+        <button class="button button-danger" @onclick="OnConfirm" disabled="@Busy">@(Busy ? "Removing…" : RemoveOnly ? "Remove tracks" : "Delete tracks")</button>
+    </div>
+</AppDialog>
+
+@code {
+    [Parameter] public int Count { get; set; }
+    [Parameter] public bool RemoveOnly { get; set; }
+    [Parameter] public string? CollectionName { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public string? Error { get; set; }
+    [Parameter] public EventCallback OnCancel { get; set; }
+    [Parameter] public EventCallback OnConfirm { get; set; }
+    private string TrackCount => $"{Count} {(Count == 1 ? "track" : "tracks")}";
+}

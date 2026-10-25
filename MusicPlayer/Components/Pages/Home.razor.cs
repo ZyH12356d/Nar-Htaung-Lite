@@ -13,13 +13,19 @@ public partial class Home : IDisposable
     private string Filter
     {
         get => _filter;
-        set { _filter = value; ApplyFilter(); }
+        set { _filter = value; _selectedSongIds.Clear(); ApplyFilter(); }
     }
-    private string? _libraryError;
     private List<Song> FilteredSongs = new();
-    private void ApplyFilter() => FilteredSongs = LibraryService.Songs.Where(s =>
-        s.Title.Contains(_filter, StringComparison.OrdinalIgnoreCase) || s.Author.Contains(_filter, StringComparison.OrdinalIgnoreCase)).ToList();
-    private Song? _songToDelete;
+    private void ApplyFilter()
+    {
+        FilteredSongs = LibraryService.Songs.Where(s => s.Title.Contains(_filter, StringComparison.OrdinalIgnoreCase) ||
+            s.Author.Contains(_filter, StringComparison.OrdinalIgnoreCase)).ToList();
+        _selectedSongIds.IntersectWith(FilteredSongs.Select(s => s.Id));
+    }
+    private readonly HashSet<string> _selectedSongIds = new();
+    private bool _selectingSongs, _deleting;
+    private Song[]? _pendingDelete;
+    private string _deleteError = "";
     protected override async Task OnInitializedAsync()
     {
         LibraryService.LibraryUpdated += LibraryChanged;
@@ -49,13 +55,32 @@ public partial class Home : IDisposable
         await PlayerService.PlayFromCollectionAsync(null, shuffle: true);
         PlayerService.IsPlayerExpanded = PlayerService.CurrentSong is not null;
     }
-    private void AskDelete(Song song) => _songToDelete = song;
-    private void CancelDelete() => _songToDelete = null;
+    private void ToggleSong(Song song) { if (!_selectedSongIds.Add(song.Id)) _selectedSongIds.Remove(song.Id); }
+    private void ToggleAllSongs()
+    {
+        if (_selectedSongIds.Count == FilteredSongs.Count) _selectedSongIds.Clear();
+        else _selectedSongIds.UnionWith(FilteredSongs.Select(s => s.Id));
+    }
+    private void CancelSelection() { _selectingSongs = false; _selectedSongIds.Clear(); }
+    private void AskDelete(Song song) { _pendingDelete = new[] { song }; _deleteError = ""; }
+    private void AskDeleteSelected()
+    {
+        var songs = FilteredSongs.Where(s => _selectedSongIds.Contains(s.Id)).ToArray();
+        if (songs.Length > 0) { _pendingDelete = songs; _deleteError = ""; }
+    }
+    private void CancelDelete() { if (!_deleting) _pendingDelete = null; }
     private async Task ConfirmDelete()
     {
-        try { if (_songToDelete is { } song) await LibraryService.DeleteSongAsync(song); }
-        catch (Exception ex) { _libraryError = $"Could not delete this track. {ex.Message}"; }
-        _songToDelete = null;
+        if (_deleting || _pendingDelete is null) return;
+        _deleting = true; _deleteError = "";
+        try
+        {
+            await LibraryService.DeleteSongsAsync(_pendingDelete);
+            _pendingDelete = null;
+            CancelSelection();
+        }
+        catch (Exception ex) { _deleteError = $"Could not delete the selected tracks. {ex.Message}"; }
+        finally { _deleting = false; }
     }
     public void Dispose()
     {

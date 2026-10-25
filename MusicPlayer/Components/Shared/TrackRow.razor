@@ -1,19 +1,23 @@
 @using MusicPlayer.Models
 
-<div class="track-row @(Active ? "is-current" : "")">
-    <button class="track-row-main" @onclick="() => OnPlay.InvokeAsync(Song)" aria-label="Play @Song.Title">
+<div class="track-row @(Active ? "is-current" : "") @(Selecting && Selected ? "is-selected" : "")">
+    @if (Selecting)
+    {
+        <label class="track-select"><input type="checkbox" checked="@Selected" @onchange="() => OnToggleSelection.InvokeAsync(Song)" disabled="@Busy" aria-label="Select @Song.Title" /></label>
+    }
+    <button class="track-row-main" @onclick="() => Selecting ? OnToggleSelection.InvokeAsync(Song) : OnPlay.InvokeAsync(Song)" disabled="@Busy" aria-label="@($"{(Selecting ? Selected ? "Deselect" : "Select" : "Play")} {Song.Title}")">
         <TrackArtwork Source="@Song.ArtworkSource" Title="@Song.Title" Class="track-cover" />
         <span class="track-copy"><span class="track-title">@Song.Title</span><span class="track-author">@Song.Author</span></span>
-        @if (Active && Playing)
+        @if (!Selecting && Active && Playing)
         {
             <span class="equalizer" aria-label="Playing"><i></i><i></i><i></i></span>
         }
-        else
+        else if (!Selecting)
         {
             <AppIcon Name="play" Size="19" Class="row-play" />
         }
     </button>
-    @if (OnDelete.HasDelegate)
+    @if (OnDelete.HasDelegate && !Selecting)
     {
         <button class="icon-button subtle row-delete" @onclick="() => OnDelete.InvokeAsync(Song)" aria-label="@($"{ActionLabel} {Song.Title}")" title="@ActionLabel">
             <AppIcon Name="@ActionIcon" Size="18" />
@@ -25,6 +29,10 @@
     [Parameter, EditorRequired] public Song Song { get; set; } = default!;
     [Parameter] public bool Active { get; set; }
     [Parameter] public bool Playing { get; set; }
+    [Parameter] public bool Selecting { get; set; }
+    [Parameter] public bool Selected { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public EventCallback<Song> OnToggleSelection { get; set; }
     [Parameter] public EventCallback<Song> OnPlay { get; set; }
     [Parameter] public EventCallback<Song> OnDelete { get; set; }
     [Parameter] public string ActionLabel { get; set; } = "Delete";

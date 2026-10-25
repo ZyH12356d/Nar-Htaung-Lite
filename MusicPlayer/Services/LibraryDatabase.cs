@@ -80,7 +80,7 @@ public sealed class LibraryDatabase(string root)
             foreach (var song in songs.Where(s => !File.Exists(s.FilePath)))
             {
                 // Recover a deletion interrupted before its database commit.
-                var staged = FindStagedDeletion(song.FilePath);
+                var staged = AudioFilePaths.FindStagedDeletion(song.FilePath);
                 if (staged is not null) File.Move(staged, song.FilePath);
             }
             foreach (var missing in songs.Where(s => !File.Exists(s.FilePath)).ToList())
@@ -108,6 +108,16 @@ public sealed class LibraryDatabase(string root)
     });
 
     public Task DeleteSongAsync(string id) => Run(db => Execute(db, null, "DELETE FROM Songs WHERE Id=$id", ("$id", id)));
+
+    public Task DeleteItemsAsync(IReadOnlyCollection<string> songIds, IReadOnlyCollection<string> collectionIds) => Run(db =>
+    {
+        using var transaction = db.BeginTransaction();
+        foreach (var id in songIds.Distinct())
+            Execute(db, transaction, "DELETE FROM Songs WHERE Id=$id", ("$id", id));
+        foreach (var id in collectionIds.Distinct())
+            Execute(db, transaction, "DELETE FROM Collections WHERE Id=$id", ("$id", id));
+        transaction.Commit();
+    });
 
     public Task<List<MusicCollection>> ReadCollectionsAsync() => Task.Run(() => { using var db = Open(); return ReadCollections(db); });
 
@@ -140,9 +150,16 @@ public sealed class LibraryDatabase(string root)
         transaction.Commit();
     });
 
-    public Task RemoveMembershipAsync(string collectionId, string path) => Run(db =>
-        Execute(db, null, "DELETE FROM CollectionSongs WHERE CollectionId=$collection AND SongId IN (SELECT Id FROM Songs WHERE FilePath=$path)",
-            ("$collection", collectionId), ("$path", path)));
+    public Task RemoveMembershipAsync(string collectionId, string path) => RemoveMembershipsAsync(collectionId, new[] { path });
+
+    public Task RemoveMembershipsAsync(string collectionId, IEnumerable<string> paths) => Run(db =>
+    {
+        using var transaction = db.BeginTransaction();
+        foreach (var path in paths.Distinct())
+            Execute(db, transaction, "DELETE FROM CollectionSongs WHERE CollectionId=$collection AND SongId IN (SELECT Id FROM Songs WHERE FilePath=$path)",
+                ("$collection", collectionId), ("$path", path));
+        transaction.Commit();
+    });
 
     private Task Run(Action<SqliteConnection> operation) => Task.Run(() =>
     {
@@ -235,7 +252,7 @@ public sealed class LibraryDatabase(string root)
     {
         if (string.IsNullOrWhiteSpace(path) || File.Exists(path)) return path;
         var restored = Path.Combine(root, Path.GetFileName(path));
-        return File.Exists(restored) || FindStagedDeletion(restored) is not null ? restored : path;
+        return File.Exists(restored) || AudioFilePaths.FindStagedDeletion(restored) is not null ? restored : path;
     }
 
     private string ResolveArtworkPath(string? path)
@@ -245,15 +262,6 @@ public sealed class LibraryDatabase(string root)
         var name = Path.GetFileName(path);
         var restored = Path.Combine(ArtworkFiles.DirectoryPath(root), name);
         return ArtworkFiles.IsFileName(name) && File.Exists(restored) ? restored : path;
-    }
-
-    private static string? FindStagedDeletion(string path)
-    {
-        var directory = Path.GetDirectoryName(path);
-        if (directory is null || !Directory.Exists(directory)) return null;
-        var prefix = path + ".delete-";
-        return Directory.EnumerateFiles(directory, Path.GetFileName(path) + ".delete-*")
-            .FirstOrDefault(staged => staged.StartsWith(prefix, StringComparison.Ordinal) && Guid.TryParseExact(staged[prefix.Length..], "N", out _));
     }
 
     private void ImportCollections(SqliteConnection db)

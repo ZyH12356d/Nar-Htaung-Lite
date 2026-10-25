@@ -210,6 +210,28 @@ internal static class PlaybackRegression
         Check(!notifications.HasTrack, "Disposing playback left a notification active.");
     }
 
+    public static async Task BatchDeletionAsync()
+    {
+        await using var test = await Fixture.CreateAsync();
+        await test.Player.PlayFromCollectionAsync(test.First.Id, test.Songs[1]);
+        test.Player.Seek(32);
+        var native = test.Audio.Current!;
+        await test.Library.DeleteCollectionsAsync(new[] { test.First.Id }, false);
+        Check(test.Player.ActiveCollectionId is null && test.Player.Playlist.Count == 5 &&
+            test.Player.CurrentSong?.FilePath == test.Songs[1].FilePath && test.Player.CurrentPosition == 32 && test.Audio.Current == native && test.Player.IsPlaying,
+            "Deleting only the active collection interrupted a retained song or kept a deleted queue.");
+        var erase = await test.Library.CreateCollectionAsync("Erase", new[] { test.Songs[1].FilePath, test.Songs[3].FilePath });
+        await test.Player.PlayFromCollectionAsync(erase.Id, test.Songs[1]);
+        native = test.Audio.Current!;
+        await test.Library.DeleteCollectionsAsync(new[] { erase.Id }, true);
+        Check(native.Disposed && test.Player.ActiveCollectionId is null && test.Player.Playlist.Count == 3 && test.Player.IsPlaying &&
+            test.Player.CurrentSong?.FilePath != test.Songs[1].FilePath && !File.Exists(test.Songs[1].FilePath),
+            "Deleting the playing download retained deleted audio or failed to continue with surviving songs.");
+        await test.Library.DeleteSongsAsync(test.Library.Songs.ToArray());
+        Check(test.Player.Playlist.Count == 0 && test.Player.CurrentSong is null && !test.Player.IsPlaying && !test.Notifications.HasTrack,
+            "Deleting all songs left playback or its notification active.");
+    }
+
     private static void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
     private sealed class Fixture : IAsyncDisposable
     {

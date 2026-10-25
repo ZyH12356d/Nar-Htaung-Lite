@@ -45,7 +45,13 @@ public partial class LibraryService
     }
 
     public Task RemoveSongFromCollectionAsync(string collectionId, string songPath) =>
-        ChangeCollectionsAsync(() => _database.RemoveMembershipAsync(collectionId, songPath));
+        RemoveSongsFromCollectionAsync(collectionId, new[] { songPath });
+
+    public Task RemoveSongsFromCollectionAsync(string collectionId, IEnumerable<string> songPaths)
+    {
+        var paths = songPaths.Distinct().ToArray();
+        return ChangeCollectionsAsync(() => _database.RemoveMembershipsAsync(collectionId, paths));
+    }
 
     public Task AddSongToCollectionsAsync(Song song, IEnumerable<string> collectionIds)
     {

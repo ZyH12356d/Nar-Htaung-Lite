@@ -169,15 +169,8 @@ namespace MusicPlayer.Services
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(run.Transfer.Path)!);
-                var title = string.Join("_", item.Title.Split(Path.GetInvalidFileNameChars()));
-                title = title.Length > 60 ? title[..60] : title;
-                title = title.Trim().TrimEnd('.');
-                if (string.IsNullOrEmpty(title))
-                    title = "Audio";
-
-                // Different videos with the same title must not overwrite each other.
-                var filePath = Path.Combine(_downloadRoot,
-                    $"{title}-{item.VideoId}-{Guid.NewGuid():N}.m4a");
+                // Keep the complete title in tags/UI, with a short ASCII storage name regardless of language.
+                var filePath = AudioFilePaths.CreateDownloadPath(_downloadRoot, item.VideoId);
 
                 var transferAttempt = 0;
                 await DownloadRetryPolicy.ExecuteAsync(async () =>

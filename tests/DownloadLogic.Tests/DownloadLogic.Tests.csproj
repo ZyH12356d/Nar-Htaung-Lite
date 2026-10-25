@@ -11,6 +11,7 @@
     <Compile Include="../../MusicPlayer/Components/Pages/Search/Search.Playlist.cs" Link="Search.Playlist.cs" />
     <Compile Include="../../MusicPlayer/Services/PlaylistReader.cs" Link="PlaylistReader.cs" />
     <Compile Include="../../MusicPlayer/Services/DownloadFile.cs" Link="DownloadFile.cs" />
+    <Compile Include="../../MusicPlayer/Services/AudioFilePaths.cs" Link="AudioFilePaths.cs" />
     <Compile Include="../../MusicPlayer/Services/DownloadRetryPolicy.cs" Link="DownloadRetryPolicy.cs" />
     <Compile Include="../../MusicPlayer/Services/DownloadService.cs" Link="DownloadService.cs" />
     <Compile Include="../../MusicPlayer/Services/ResumableDownload.cs" Link="ResumableDownload.cs" />
@@ -33,6 +34,7 @@
     <Compile Include="../../MusicPlayer/Services/ArtworkFileProvider.cs" Link="ArtworkFileProvider.cs" />
     <Compile Include="../../MusicPlayer/Services/LibraryService.cs" Link="LibraryService.cs" />
     <Compile Include="../../MusicPlayer/Services/LibraryService.Collections.cs" Link="LibraryService.Collections.cs" />
+    <Compile Include="../../MusicPlayer/Services/LibraryService.Deletion.cs" Link="LibraryService.Deletion.cs" />
     <Compile Include="../../MusicPlayer/Services/PlayerService.cs" Link="PlayerService.cs" />
     <Compile Include="../../MusicPlayer/Services/IMediaNotificationService.cs" Link="IMediaNotificationService.cs" />
     <Compile Include="../../MusicPlayer/Services/MediaPlaybackActions.cs" Link="MediaPlaybackActions.cs" />
