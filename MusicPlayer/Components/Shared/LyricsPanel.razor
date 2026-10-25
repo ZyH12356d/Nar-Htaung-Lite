@@ -1,0 +1,84 @@
+@using MusicPlayer.Models
+@using MusicPlayer.Services
+@inject LyricsService Lyrics
+@inject PlayerService Player
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+
+<section class="lyrics-card" aria-label="Lyrics" inert="@_expanded">
+    <div class="lyrics-card-heading"><h2>Lyrics</h2><button class="lyrics-pill" @ref="_openButton" @onclick="Open">Open lyrics <AppIcon Name="expand" Size="15" /></button></div>
+    <button class="lyrics-card-preview" @onclick="Open" aria-label="Open full lyrics">
+        @if (_loading) { <span>Finding the words…</span> }
+        else if (_saved?.Record.Instrumental == true) { <span>Just the music</span> }
+        else if (_lines.Count > 0)
+        {
+            @foreach (var line in PreviewLines) { <span class="@(line == _lines.ElementAtOrDefault(_active) ? "current" : "")">@(string.IsNullOrWhiteSpace(line.Text) ? "♪" : line.Text)</span> }
+        }
+        else if (_saved is not null) { <span>@PlainLines.FirstOrDefault()</span> }
+        else { <span>Find the words to your music</span> }
+    </button>
+    <div class="lyrics-card-bottom"><span>@(_saved is null ? "Search by song or artist" : _lines.Count > 0 ? "Synced lyrics · LRCLIB" : "Lyrics · LRCLIB")</span><button class="lyrics-text-button" @onclick="Choose">Choose lyrics</button></div>
+</section>
+
+@if (_expanded)
+{
+    <section class="lyrics-fullscreen" role="dialog" aria-modal="true" aria-label="Full lyrics" @onkeydown="HandleKey" @onkeydown:stopPropagation="true">
+        <header class="lyrics-full-header"><button class="icon-button" @ref="_backButton" @onclick="Collapse" aria-label="Back to player"><AppIcon Name="down" /></button><div><p class="eyebrow">LYRICS</p><strong>@(_saved?.Record.TrackName ?? Song.Title)</strong><span>@(_saved?.Record.ArtistName ?? Song.Author)</span></div><button class="icon-button" @onclick="Choose" aria-label="Choose different lyrics"><AppIcon Name="search" /></button></header>
+        <div class="lyrics-tools">
+            <span>@(_lines.Count > 0 ? "Synced · Tap a line to play" : _saved?.Record.Instrumental == true ? "Instrumental" : _saved is not null ? "Timing unavailable" : "Find your song")</span>
+            @if (_lines.Count > 0) { <button class="lyrics-text-button" aria-expanded="@_timing" @onclick="() => _timing = !_timing"><AppIcon Name="timing" Size="16" /> Timing</button> }
+        </div>
+        @if (_timing && _saved is not null && _lines.Count > 0)
+        {
+            <div class="lyrics-timing"><p>Move the lyrics earlier or later to match this recording.</p><div><button class="lyrics-pill" disabled="@_saving" @onclick="() => Adjust(-0.5)" aria-label="Show lyrics half a second earlier">−0.5s</button><output>@DelayLabel</output><button class="lyrics-pill" disabled="@_saving" @onclick="() => Adjust(0.5)" aria-label="Show lyrics half a second later">+0.5s</button><button class="lyrics-text-button" disabled="@_saving" @onclick="() => Adjust(-(_saved?.DelaySeconds ?? 0))">Reset</button></div></div>
+        }
+        @if (!string.IsNullOrEmpty(_saveError)) { <p class="lyrics-feedback" role="status">@_saveError</p> }
+        <div class="lyrics-viewport" @ref="_viewport" tabindex="0" aria-label="Song lyrics">
+            @if (_loading) { <div class="lyrics-empty" role="status"><span class="lyrics-loading"></span><h2>Finding the words…</h2><p>Looking for this recording on LRCLIB</p></div> }
+            else if (_saved?.Record.Instrumental == true) { <div class="lyrics-empty"><AppIcon Name="wave" Size="40" /><h2>Just the music</h2><p>This recording is marked instrumental.</p><button class="lyrics-pill" @onclick="Choose">Choose lyrics</button></div> }
+            else if (_lines.Count > 0)
+            {
+                <LyricsText @key="_lines" Lines="_lines" OnSeek="SeekLine" />
+            }
+            else if (_saved is not null)
+            {
+                <LyricsText PlainLyrics="@(_saved.Record.PlainLyrics ?? "")" />
+            }
+            else
+            {
+                <div class="lyrics-empty" role="status"><AppIcon Name="lyrics" Size="38" /><h2>@(string.IsNullOrEmpty(_error) ? "Let’s find your lyrics" : "Lyrics couldn’t load")</h2><p>@(_error ?? "YouTube titles can vary. Choose the right song to get lyrics that fit.")</p><button class="lyrics-pill" @onclick="Choose">Choose lyrics</button><button class="lyrics-text-button" @onclick="Retry">Try again</button></div>
+            }
+        </div>
+        <footer class="lyrics-footer">
+            @if (!_following && _lines.Count > 0) { <button class="lyrics-follow" @onclick="Follow"><AppIcon Name="wave" Size="16" /> Follow song</button> }
+            <ProgressBar Active="@(!_choosing)" />
+            <div class="lyrics-playback"><button class="icon-button" @onclick="Player.PlayPrevious" aria-label="Previous track"><AppIcon Name="previous" Size="25" /></button><button class="player-play-button" @onclick="Player.TogglePlayPause" aria-label="@(Player.IsPlaying ? "Pause" : "Play")"><AppIcon Name="@(Player.IsPlaying ? "pause" : "play")" Size="27" /></button><button class="icon-button" @onclick="Player.PlayNext" aria-label="Next track"><AppIcon Name="next" Size="25" /></button></div>
+        </footer>
+    </section>
+}
+
+@if (_choosing)
+{
+    <AppDialog Title="Choose lyrics" Eyebrow="FIND YOUR SONG" Busy="@_saving" OnClose="CloseChooser">
+        <p class="lyrics-search-context">@Song.Title<br /><span>@Song.Author · @Time(Player.Duration)</span></p>
+        <form class="lyrics-search-form" @onsubmit="Search" @onsubmit:preventDefault="true"><label for="lyrics-query">Song title or artist</label><div><input id="lyrics-query" @bind="_query" @bind:event="oninput" placeholder="Try Burmese or English spelling" maxlength="250" disabled="@_saving" autofocus /><button class="icon-button" type="submit" disabled="@(_searching || _saving || string.IsNullOrWhiteSpace(_query))" aria-label="Search lyrics"><AppIcon Name="search" Size="21" /></button></div></form>
+        <p class="lyrics-search-help">Match the artist and recording length. You can preview before saving.</p>
+        @if (_searching) { <p role="status">Searching LRCLIB…</p> }
+        @if (!string.IsNullOrEmpty(_searchError)) { <p class="form-error" role="alert">@_searchError</p> }
+        @if (_preview is { } preview)
+        {
+            <div class="lyrics-selection"><button class="lyrics-text-button" @onclick="() => _preview = null">← Results</button><h3>@preview.Record.TrackName</h3><p>@preview.Record.ArtistName · @Time(preview.Record.Duration)</p><p class="lyrics-search-help">@preview.Record.AlbumName</p><div class="lyrics-selection-preview">@foreach (var line in CandidatePreview(preview.Record)) { <p>@line</p> }</div><button class="button button-primary" @onclick="SaveSelection" disabled="@_saving">@(_saving ? "Saving…" : "Use these lyrics")</button></div>
+        }
+        else
+        {
+            <div class="lyrics-results">
+                @foreach (var candidate in _candidates)
+                {
+                    <button class="lyrics-result" @onclick="() => _preview = candidate"><span><strong>@candidate.Record.TrackName</strong><small>@candidate.Record.ArtistName</small><small>@candidate.Record.AlbumName</small></span><span class="lyrics-result-info"><b>@(candidate.Record.Instrumental ? "Instrumental" : !string.IsNullOrWhiteSpace(candidate.Record.SyncedLyrics) ? "Synced" : "Plain")</b><small>@Time(candidate.Record.Duration)</small>@if (Player.Duration > 0) { <small>@Difference(candidate.Record.Duration)</small> }</span></button>
+                }
+                @if (_searched && !_searching && _candidates.Count == 0 && string.IsNullOrEmpty(_searchError)) { <p class="lyrics-search-help">No lyrics found. Try another spelling or include the artist’s name.</p> }
+            </div>
+        }
+        <p class="lyrics-search-credit">Lyrics provided by LRCLIB · Your choice is saved for this video.</p>
+    </AppDialog>
+}

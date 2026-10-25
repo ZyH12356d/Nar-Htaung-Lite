@@ -1,5 +1,9 @@
 # Download regression checks
 
+Lyrics checks cover Burmese-safe normalization, collaboration and reversed YouTube titles,
+missing artist/description credits, recording/version rejection, LRC timestamps and offsets,
+seeking backwards, API errors/cancellation/Retry-After, aliases, and offline match persistence.
+
 Audio access checks reproduce a 403 from an unused video format through the real YoutubeClient,
 then verify that the production HTTP handler avoids video/WebM probes while retaining the
 highest-bitrate original M4A and byte-range resume. Real audio/player denials stay failures,

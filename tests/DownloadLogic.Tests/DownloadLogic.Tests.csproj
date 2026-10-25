@@ -20,6 +20,10 @@
     <Compile Include="../../MusicPlayer/Services/AudioFileMetadata.cs" Link="AudioFileMetadata.cs" />
     <Compile Include="../../MusicPlayer/Models/DownloadItem.cs" Link="DownloadItem.cs" />
     <Compile Include="../../MusicPlayer/Models/Song.cs" Link="Song.cs" />
+    <Compile Include="../../MusicPlayer/Models/Lyrics.cs" Link="Lyrics.cs" />
+    <Compile Include="../../MusicPlayer/Services/Lyrics*.cs" Link="%(Filename)%(Extension)" />
+    <Compile Include="../../MusicPlayer/Services/LrcParser.cs" Link="LrcParser.cs" />
+    <Compile Include="../../MusicPlayer/Services/LrclibClient.cs" Link="LrclibClient.cs" />
     <Compile Include="../../MusicPlayer/Models/MusicCollection.cs" Link="MusicCollection.cs" />
     <Compile Include="../../MusicPlayer/Services/CoverArtService.cs" Link="CoverArtService.cs" />
     <Compile Include="../../MusicPlayer/Services/LibraryJsonContext.cs" Link="LibraryJsonContext.cs" />
@@ -40,6 +44,7 @@
     <PackageReference Include="TagLibSharp" Version="2.3.0" />
   </ItemGroup>
   <ItemGroup>
+    <EmbeddedResource Include="../../MusicPlayer/wwwroot/lyrics.js" LogicalName="MusicPlayer.Lyrics.js" />
     <None Update="Fixtures/audio-source.m4a" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

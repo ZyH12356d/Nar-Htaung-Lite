@@ -54,6 +54,7 @@
     </PropertyGroup>
 
     <ItemGroup>
+        <EmbeddedResource Include="wwwroot/lyrics.js" LogicalName="MusicPlayer.Lyrics.js" />
         <!-- App Icon -->
         <MauiIcon Include="Resources\AppIcon\appicon.svg" ForegroundFile="Resources\AppIcon\appiconfg.svg"
                   ForegroundScale="0.55" Color="#101514" BaseSize="128,128" />

@@ -1,5 +1,12 @@
 # UI preview
 
+The player includes the production LRCLIB matching and lyrics UI with a local HTTP fixture.
+Open lyrics, tap a line, adjust Timing, scroll manually and resume Follow song, then skip
+tracks while the full lyrics view stays open. Choose lyrics previews and saves a match.
+Search `plain`, `missing`, or `busy` to exercise unsynced, no-result, and provider-error states.
+Check at 320/390 px, landscape, and desktop widths. Fixture words are original sample text;
+the preview never contacts LRCLIB or YouTube, and its temporary lyrics cache is per session.
+
 This development-only host compiles the app's actual Razor screens and stylesheet.
 It uses local artwork and fixture services; it never downloads music or contacts YouTube.
 Nothing in this project is packaged in the Android app.
@@ -47,3 +54,9 @@ Large-library previews are available at `/preview/library/100`, `/preview/librar
 and `/preview/library/1000`. These use synthetic songs with two collections. Check that the
 track DOM contains only a small window of rows, the last track remains reachable, filtering
 updates the virtual list, and the picker and player queue remain usable.
+
+`/preview/lyrics-performance` shows 400 original timed lyric lines with a running fixture
+clock. Check manual scrolling, Follow song, seeking, and choosing plain lyrics. Search
+for `boundary-test` to force an unexpected lyrics failure; player controls must remain
+usable, and Retry lyrics should restore the card. This fixture cannot measure Android
+native playback performance.

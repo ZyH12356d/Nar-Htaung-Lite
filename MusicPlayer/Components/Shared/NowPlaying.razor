@@ -2,13 +2,14 @@
 @inject MusicPlayer.Services.LibraryService Library
 @implements IDisposable
 <section class="now-playing" role="dialog" aria-modal="true" aria-label="Now playing" @onkeydown="OnKeyDown">
-    <header class="now-playing-header"><button class="icon-button" @ref="_closeButton" @onclick="Close" aria-label="Minimize player"><AppIcon Name="down" /></button><div><p class="eyebrow">NOW PLAYING</p><span>From @Player.ActiveCollectionName</span></div><button class="icon-button @(_showQueue ? "active" : "")" @onclick="() => _showQueue = !_showQueue" aria-label="Show play queue" aria-expanded="@_showQueue"><AppIcon Name="queue" /></button></header>
+    <header class="now-playing-header" inert="@_lyricsExpanded"><button class="icon-button" @ref="_closeButton" @onclick="Close" aria-label="Minimize player"><AppIcon Name="down" /></button><div><p class="eyebrow">NOW PLAYING</p><span>From @Player.ActiveCollectionName</span></div><button class="icon-button @(_showQueue ? "active" : "")" @onclick="() => _showQueue = !_showQueue" aria-label="Show play queue" aria-expanded="@_showQueue"><AppIcon Name="queue" /></button></header>
     @if (Player.CurrentSong is { } song)
     {
         <div class="now-playing-body">
+            <div hidden="@_lyricsExpanded" inert="@_lyricsExpanded">
             <div class="player-artwork"><TrackArtwork Source="@song.ArtworkSource" Title="@song.Title" Eager="true" /><span class="artwork-shadow"></span></div>
             <div class="now-playing-copy"><p class="eyebrow">@(Player.IsPlaying ? "LET IT PLAY" : "TAKE YOUR TIME")</p><h1>@song.Title</h1><p>@song.Author</p></div>
-            <ProgressBar />
+            <ProgressBar Active="@(!_lyricsExpanded)" />
             <div class="playback-controls">
                 <button class="icon-button mode-button @(Player.IsShuffle ? "active" : "")" @onclick="() => Player.IsShuffle = !Player.IsShuffle" aria-label="Shuffle" aria-pressed="@Player.IsShuffle"><AppIcon Name="shuffle" Size="22" /><i></i></button>
                 <button class="icon-button skip-button" @onclick="Player.PlayPrevious" aria-label="Previous track"><AppIcon Name="previous" Size="28" /></button>
@@ -17,6 +18,11 @@
                 <button class="icon-button mode-button @(Player.IsRepeat ? "active" : "")" @onclick="() => Player.IsRepeat = !Player.IsRepeat" aria-label="Repeat track" aria-pressed="@Player.IsRepeat"><AppIcon Name="repeat" Size="22" /><i></i></button>
             </div>
             <div class="player-footnote"><AppIcon Name="offline" Size="15" /><span>Saved on this device</span><span class="footnote-dot">·</span><span>@System.IO.Path.GetExtension(song.FilePath).TrimStart('.').ToUpperInvariant()</span></div>
+            </div>
+            <LyricsBoundary @key="MusicPlayer.Services.LyricsCache.SongKey(song)" @ref="_lyricsBoundary" OnFailure="() => _lyricsExpanded = false">
+                <ChildContent><LyricsPanel Song="song" @bind-Expanded="_lyricsExpanded" /></ChildContent>
+                <ErrorContent><section class="lyrics-card" role="status"><h2>Lyrics couldn’t load</h2><p>Your music is still available. Try loading lyrics again.</p><button class="lyrics-pill" @onclick="() => _lyricsBoundary?.Recover()">Retry lyrics</button></section></ErrorContent>
+            </LyricsBoundary>
         </div>
     }
     else { <div class="empty-state"><span class="empty-icon"><AppIcon Name="headphones" Size="38" /></span><h1>Pick a track. Set the mood.</h1><p>Your music is waiting in your library.</p><button class="button button-primary" @onclick="Close">Back to music</button></div> }
@@ -29,6 +35,8 @@
 @code {
     [Parameter] public EventCallback Close { get; set; }
     private bool _showQueue;
+    private bool _lyricsExpanded;
+    private LyricsBoundary? _lyricsBoundary;
     private List<Models.Song> _queue = new();
     private ElementReference _closeButton;
     protected override async Task OnAfterRenderAsync(bool firstRender)

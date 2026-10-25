@@ -8,6 +8,27 @@ using Plugin.Maui.Audio;
 
 internal static class PlaybackRegression
 {
+    public static async Task ProgressBacklogAsync()
+    {
+        await using var test = await Fixture.CreateAsync();
+        await test.Player.PlayFromCollectionAsync(null, test.Songs[0]);
+        using var release = new ManualResetEventSlim();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var readingsBefore = 0;
+        MainThread.BeginInvokeOnMainThread(() =>
+        {
+            readingsBefore = test.Audio.Current!.PositionReads;
+            started.SetResult();
+            release.Wait(TimeSpan.FromSeconds(5));
+        });
+        try { await started.Task; await Task.Delay(1100); }
+        finally { release.Set(); }
+        // This barrier follows all already queued timer work. Five old callbacks would
+        // execute back-to-back after the simulated busy UI; the player should retain one.
+        var reads = await MainThread.InvokeOnMainThreadAsync(() => test.Audio.Current!.PositionReads - readingsBefore);
+        Check(reads <= 2, $"A busy UI accumulated {reads} native progress reads instead of coalescing them.");
+    }
+
     public static async Task SwitchAsync()
     {
         await using var test = await Fixture.CreateAsync();
@@ -249,7 +270,9 @@ internal static class PlaybackRegression
     {
         public event EventHandler? PlaybackEnded { add { } remove { } }
         public double Duration => 180;
-        public double CurrentPosition { get; private set; }
+        private double _position;
+        public int PositionReads { get; private set; }
+        public double CurrentPosition { get { PositionReads++; return _position; } private set => _position = value; }
         public bool IsPlaying { get; private set; }
         public bool Disposed { get; private set; }
         public void Play() => IsPlaying = true;

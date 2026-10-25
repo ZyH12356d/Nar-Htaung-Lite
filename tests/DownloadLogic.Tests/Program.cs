@@ -3,6 +3,13 @@ using MusicPlayer.Services;
 
 var tests = new (string Name, Func<Task> Run)[]
 {
+    ("Synced lyrics parse timestamps, offsets, repeats, gaps, and seeks", LyricsRegression.TimingAsync),
+    ("Playback progress coalesces timer work while the UI is busy", PlaybackRegression.ProgressBacklogAsync),
+    ("YouTube lyrics matching keeps Burmese marks and rejects uncertain recordings", LyricsRegression.MatchingAsync),
+    ("LRCLIB requests encode Myanmar text and respect Retry-After and cancellation", LyricsRegression.ProviderAsync),
+    ("Native Android canceled requests and stream failures cannot escape lyrics error handling", LyricsRegression.NativeCancellationAsync),
+    ("Lyrics choices, spelling aliases, and video-specific timing persist offline", LyricsRegression.PersistenceAsync),
+    ("Lyrics use description credits, retain uncertain candidates, and remember manual choices", LyricsRegression.ResolutionAsync),
     ("Storage optimization retains the highest-bitrate supported original audio", AudioStorageRegression.HighestQualityAsync),
     ("Compact metadata preserves every encoded AAC audio byte", AudioStorageRegression.MetadataPreservesAudioAsync),
     ("Embedded artwork is bounded without modifying the audio payload", AudioStorageRegression.ArtworkOverheadAsync),

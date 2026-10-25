@@ -7,5 +7,5 @@ namespace MusicPlayer;
 public class LibraryBlazorWebView : BlazorWebView
 {
     public override IFileProvider CreateFileProvider(string contentRootDir) => new CompositeFileProvider(
-        new ArtworkFileProvider(FileSystem.AppDataDirectory), base.CreateFileProvider(contentRootDir));
+        new LyricsScriptFileProvider(), new ArtworkFileProvider(FileSystem.AppDataDirectory), base.CreateFileProvider(contentRootDir));
 }

@@ -1,0 +1,25 @@
+@page "/preview/lyrics-performance"
+@layout PreviewLayout
+@implements IAsyncDisposable
+@inject MusicPlayer.Services.PlayerService Player
+<MusicPlayer.Components.Shared.NowPlaying />
+@code {
+    private readonly CancellationTokenSource _stop = new();
+    private Task? _ticks;
+    protected override void OnInitialized()
+    {
+        if (Player.CurrentSong is { } song) { song.Title = "Lyrics performance fixture"; song.Author = "Fixture Artist"; }
+        _ticks = TickAsync();
+    }
+    private async Task TickAsync()
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(200));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(_stop.Token))
+                await InvokeAsync(() => { if (Player.IsPlaying) Player.Seek((Player.CurrentPosition + .2) % Player.Duration); });
+        }
+        catch (OperationCanceledException) { }
+    }
+    public async ValueTask DisposeAsync() { _stop.Cancel(); if (_ticks is not null) await _ticks; _stop.Dispose(); }
+}

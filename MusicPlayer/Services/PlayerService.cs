@@ -12,7 +12,7 @@ public class PlayerService : INotifyPropertyChanged, IDisposable
     private readonly IAudioManager _audioManager;
     private readonly IMediaNotificationService _notificationService;
     private readonly LibraryService _library;
-    private readonly Timer _progressTimer = new(500) { AutoReset = true };
+    private readonly Timer _progressTimer = new(200) { AutoReset = true };
     private IAudioPlayer? _audioPlayer;
     private Stream? _audioStream;
     private IReadOnlyList<Song> _playlist = Array.Empty<Song>();
@@ -20,6 +20,7 @@ public class PlayerService : INotifyPropertyChanged, IDisposable
     private Song? _currentSong;
     private bool _isPlaying, _isShuffle, _isRepeat, _isPlayerExpanded, _initialized, _disposed;
     private double _currentPosition, _duration, _resumePosition;
+    private int _progressUpdateQueued;
     private Task? _initialization;
 
     public PlayerService(IAudioManager audioManager, IMediaNotificationService notificationService, LibraryService library)
@@ -29,7 +30,7 @@ public class PlayerService : INotifyPropertyChanged, IDisposable
         _library = library;
         _library.QueueChanged += LibraryChanged;
         _library.ArtworkUpdated += ArtworkChanged;
-        _progressTimer.Elapsed += (_, _) => MainThread.BeginInvokeOnMainThread(UpdateProgress);
+        _progressTimer.Elapsed += (_, _) => QueueProgressUpdate();
     }
 
     // Only the player changes the queue. Visiting Home or repairing artwork must not replace it.
@@ -200,13 +201,25 @@ public class PlayerService : INotifyPropertyChanged, IDisposable
         _audioStream = null;
     }
 
+    private void QueueProgressUpdate()
+    {
+        // A busy UI must not accumulate timer callbacks and replay stale work after a swipe.
+        if (Interlocked.Exchange(ref _progressUpdateQueued, 1) != 0) return;
+        MainThread.BeginInvokeOnMainThread(() =>
+        {
+            try { UpdateProgress(); }
+            finally { Interlocked.Exchange(ref _progressUpdateQueued, 0); }
+        });
+    }
+
     private void UpdateProgress()
     {
         if (_disposed || _audioPlayer is null || !IsPlaying) return;
         var position = _audioPlayer.CurrentPosition;
-        if (Math.Floor(position) == Math.Floor(CurrentPosition)) return;
+        if (Math.Abs(position - CurrentPosition) < 0.1) return;
+        var persist = Math.Floor(position) != Math.Floor(CurrentPosition);
         CurrentPosition = position;
-        Preferences.Set("LastSongPosition", position);
+        if (persist) Preferences.Set("LastSongPosition", position);
     }
 
     private void OnPlaybackEnded(object? sender, EventArgs e) => MainThread.BeginInvokeOnMainThread(() =>

@@ -13,6 +13,7 @@ else
 }
 @code {
     [Parameter] public bool Compact { get; set; }
+    [Parameter] public bool Active { get; set; } = true;
     private bool _dragging;
     private double _dragPosition;
     private double Position => _dragging ? _dragPosition : PlayerService.CurrentPosition;
@@ -21,6 +22,7 @@ else
     protected override void OnInitialized() => PlayerService.PropertyChanged += PlayerChanged;
     private void PlayerChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
+        if (!Active || _dragging) return;
         if (e.PropertyName is nameof(PlayerService.CurrentPosition) or nameof(PlayerService.Duration) or nameof(PlayerService.CurrentSong)) _ = InvokeAsync(StateHasChanged);
     }
     private void OnDrag(ChangeEventArgs e)

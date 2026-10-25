@@ -32,6 +32,19 @@ namespace MusicPlayer
             builder.Services.AddSingleton<MusicPlayer.Services.CoverArtService>();
             builder.Services.AddSingleton<MusicPlayer.Services.NavigationService>();
             builder.Services.AddSingleton<MusicPlayer.Services.LibraryService>();
+            // Keep cancellable lyrics traffic off AndroidMessageHandler's native
+            // disconnect path. This client is independent of YouTube and artwork.
+            builder.Services.AddKeyedSingleton<HttpClient>("lyrics", (_, _) =>
+                new HttpClient(new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(10) }));
+            builder.Services.AddSingleton(sp => new Services.LrclibClient(sp.GetRequiredKeyedService<HttpClient>("lyrics"),
+                $"NarHtaungLite/{AppInfo.Current.VersionString} (https://github.com/ZyH12356d/Nar-Htaung-Lite)"));
+            builder.Services.AddSingleton(_ => new Services.LyricsCache(FileSystem.AppDataDirectory));
+            builder.Services.AddSingleton(sp => new Services.LyricsService(sp.GetRequiredService<Services.LrclibClient>(),
+                sp.GetRequiredService<Services.LyricsCache>(), async (song, token) =>
+                {
+                    var video = await sp.GetRequiredService<YoutubeExplode.YoutubeClient>().Videos.GetAsync(song.VideoId, token);
+                    return new Models.LyricsSource(video.Title, video.Author.ChannelTitle, video.Description);
+                }));
             
 #if ANDROID
             builder.Services.AddSingleton<MusicPlayer.Services.IMediaNotificationService, MusicPlayer.Platforms.Android.MediaNotificationService>();

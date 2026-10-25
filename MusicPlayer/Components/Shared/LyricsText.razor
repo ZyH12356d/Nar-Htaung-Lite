@@ -1,0 +1,32 @@
+@using MusicPlayer.Models
+
+@if (Lines.Count > 0)
+{
+    <div class="lyrics-lines">
+        @for (var i = 0; i < Lines.Count; i++)
+        {
+            var index = i;
+            var line = Lines[i];
+            <button class="lyric-line" data-line="@i" @onclick="() => OnSeek.InvokeAsync(index)">@(string.IsNullOrWhiteSpace(line.Text) ? "♪" : line.Text)</button>
+        }
+        <p class="lyrics-attribution">Lyrics from LRCLIB</p>
+    </div>
+}
+else
+{
+    <div class="lyrics-lines lyrics-plain">@foreach (var line in PlainLyrics.Split('\n')) { <p>@line</p> }<p class="lyrics-attribution">Lyrics from LRCLIB · No synced lyrics available</p></div>
+}
+
+@code {
+    [Parameter] public IReadOnlyList<LyricLine> Lines { get; set; } = Array.Empty<LyricLine>();
+    [Parameter] public string PlainLyrics { get; set; } = "";
+    [Parameter] public EventCallback<int> OnSeek { get; set; }
+    private IReadOnlyList<LyricLine>? _renderedLines;
+    private string? _renderedPlain;
+
+    // The text/timestamps are immutable until a new match or timing adjustment.
+    // lyrics.js owns only active/past classes and aria-current after this initial render.
+    // Playback, scrolling, controls, and searches must not rebuild every lyric's handler.
+    protected override bool ShouldRender() => !ReferenceEquals(Lines, _renderedLines) || PlainLyrics != _renderedPlain;
+    protected override void OnAfterRender(bool firstRender) { _renderedLines = Lines; _renderedPlain = PlainLyrics; }
+}

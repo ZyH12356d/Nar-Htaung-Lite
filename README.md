@@ -1,5 +1,10 @@
 # MusicPlayer
 
+Now playing includes LRCLIB lyrics with a Spotify-style full-screen view, synchronized
+line highlighting, automatic scrolling, and tap-to-seek. Choose lyrics lets you preview
+and correct uncertain YouTube title matches. Confirmed matches work offline, and Timing
+adjusts for video intros. See [Lyrics](docs/Lyrics.md) for matching, API, and device checks.
+
 To download a YouTube playlist in Nar Htaung Lite, paste its share link into the existing
 Search box. The playlist loads automatically after a short pause; the search arrow also
 loads it immediately. YouTube Music playlist links and video share links containing a

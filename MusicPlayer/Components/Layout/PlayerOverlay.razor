@@ -8,7 +8,7 @@
         <button class="icon-button mini-previous" @onclick="PlayerService.PlayPrevious" aria-label="Previous track"><AppIcon Name="previous" Size="22" /></button>
         <button class="mini-play-button" @onclick="PlayerService.TogglePlayPause" aria-label="@(PlayerService.IsPlaying ? "Pause" : "Play")"><AppIcon Name="@(PlayerService.IsPlaying ? "pause" : "play")" Size="21" /></button>
         <button class="icon-button mini-next" @onclick="PlayerService.PlayNext" aria-label="Next track"><AppIcon Name="next" Size="22" /></button>
-        <ProgressBar Compact="true" />
+        <ProgressBar Compact="true" Active="@(!PlayerService.IsPlayerExpanded)" />
     </section>
     @if (PlayerService.IsPlayerExpanded) { <NowPlaying Close="Collapse" /> }
 }
