@@ -32,7 +32,7 @@
                     <input id="playlist-collection-name" class="collection-name-input" @bind="_playlistCollectionName" @bind:event="oninput" maxlength="60" disabled="@_isAddingPlaylist" />
                     <p class="small-label muted">An existing collection with this name will be used.</p>
                 }
-                <p class="small-label muted">Every track is also saved to All downloads. Already saved tracks won’t download again.</p>
+                <p class="small-label muted">Every track is also saved to All music. Already saved tracks won’t download again.</p>
                 <button class="button button-primary playlist-download" @onclick="DownloadPlaylistAsync" disabled="@(_isAddingPlaylist || _selectedPlaylistVideos.Count == 0 || (_savePlaylistCollection && string.IsNullOrWhiteSpace(_playlistCollectionName)))">
                     @if (_isAddingPlaylist) { <span class="spinner small"></span> } else { <AppIcon Name="download" Size="18" /> }
                     @(_isAddingPlaylist ? "Adding playlist…" : _selectedPlaylistVideos.Count == _playlistVideos.Count ? $"Download all ({_playlistVideos.Count})" : $"Download selected ({_selectedPlaylistVideos.Count})")
@@ -92,15 +92,15 @@
 @if (_pendingDownload is { } pending)
 {
     <AppDialog Title="Also add to a collection?" Eyebrow="SAVE YOUR NEXT FAVORITE" OnClose="CancelDownload">
-        <p class="dialog-description">“@pending.Title” will be saved to <strong>All downloads</strong>. Choose any other collections for this song.</p>
-        <div class="destination-default"><AppIcon Name="check" Size="20" /><span><strong>All downloads</strong><small>Default collection · Always included</small></span></div>
+        <p class="dialog-description">“@pending.Title” will be saved to <strong>All music</strong>. Choose any other collections for this song.</p>
+        <div class="destination-default"><AppIcon Name="check" Size="20" /><span><strong>All music</strong><small>Default collection · Always included</small></span></div>
         <div class="destination-picker">
             @foreach (var collection in Library.Collections)
             {
-                <label class="picker-row"><input type="checkbox" checked="@_downloadCollections.Contains(collection.Id)" @onchange="() => ToggleDestination(collection.Id)" /><AppIcon Name="library" Size="22" /><span><strong>@collection.Name</strong><small>@Library.GetCollectionSongs(collection.Id).Count() tracks</small></span></label>
+                <label class="picker-row"><input type="checkbox" checked="@_downloadCollections.Contains(collection.Id)" @onchange="() => ToggleDestination(collection.Id)" /><AppIcon Name="library" Size="22" /><span><strong>@collection.Name</strong><small>@(collection.IsDeviceFolder ? $"Device folder · {collection.FolderPath}" : $"{Library.GetCollectionSongs(collection.Id).Count()} tracks")</small></span></label>
             }
         </div>
-        <p class="small-label muted">Leave these unchecked to save only to All downloads.</p>
+        <p class="small-label muted">Leave these unchecked to save only to All music.</p>
         <div class="collection-dialog-actions"><button class="button button-secondary" @onclick="CancelDownload">Cancel</button><button class="button button-primary" @onclick="ConfirmDownload"><AppIcon Name="download" Size="18" />Download</button></div>
     </AppDialog>
 }

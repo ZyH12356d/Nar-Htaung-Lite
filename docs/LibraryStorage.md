@@ -6,16 +6,22 @@ published on the main thread after successful writes.
 
 ## Records and source identity
 
-- `Songs`: stable ID, title, author, unique local file path, YouTube video ID, added time,
-  remote cover URL, cached cover path and revision.
-- `Collections`: stable ID, name and normalized unique name.
-- `CollectionSongs`: collection/song pairs with foreign keys and cascade cleanup.
+- `Songs`: stable ID, title, author, unique source path/URI, YouTube video ID, added time,
+  remote cover URL, cached cover path/revision, local-source ownership and folder identity.
+- `Collections`: stable ID, name/key, and optional device-folder identity/location.
+- `CollectionSongs`: collection/song pairs with foreign keys, cascade cleanup and an
+  automatic-membership marker for synced folder contents.
 - `Metadata`: completed migration markers. `PRAGMA user_version` versions the schema.
 
-All downloads is the full Songs catalog. A custom collection references those same songs;
+All music is the full Songs catalog. A custom collection references those same songs;
 membership does not copy audio. VideoId is indexed and stored separately from local paths.
 Older downloads recover IDs from the existing `title-videoId-guid` filename when possible.
 Unknown source IDs remain empty rather than being guessed.
+
+Schema 2 adds device audio without changing existing downloads or release version metadata.
+Device URIs survive startup without file-path cleanup or a permission request. Folder sync
+is explicit and transactional; automatic memberships are refreshed while manual memberships
+are retained. Local originals are never staged or deleted. See [Device music](LocalMusic.md).
 
 Individual downloads and playlist imports load this catalog before queueing and reuse a saved
 song with the same video ID, including after an app restart or clearing download history.

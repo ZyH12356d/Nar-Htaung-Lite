@@ -8,6 +8,9 @@ public class Song
     public string Title { get; set; } = string.Empty;
     public string Author { get; set; } = string.Empty;
     public string FilePath { get; set; } = string.Empty;
+    // Device audio is referenced in place; only app-owned downloads may be moved or deleted.
+    public bool IsLocal { get; set; }
+    public string LocalFolderKey { get; set; } = string.Empty;
     // Keep the original source identity independent of local filenames and collection membership.
     public string VideoId { get; set; } = string.Empty;
     public long AddedAtUtcTicks { get; set; }

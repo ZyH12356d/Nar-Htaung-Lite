@@ -45,7 +45,7 @@ public static partial class ArtworkFiles
 
     public static async Task PrepareLegacyAsync(string root, Song song)
     {
-        if (!CoverArtService.IsVideoId(song.VideoId))
+        if (!song.IsLocal && !CoverArtService.IsVideoId(song.VideoId))
         {
             var match = VideoIdPattern().Match(Path.GetFileNameWithoutExtension(song.FilePath));
             if (match.Success) song.VideoId = match.Groups[1].Value;

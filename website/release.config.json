@@ -1,10 +1,10 @@
 {
-  "version": "1.2",
+  "version": "1.3",
   "channel": "Beta",
   "minimumAndroidVersion": "7.0",
-  "architecture": "64-bit",
-  "downloadUrl": "https://github.com/ZyH12356d/nar-htaung-releases/releases/download/v1.2/nar-htaung-lite-1.2.apk",
-  "fileName": "nar-htaung-lite-1.2.apk",
-  "fileSizeBytes": 39692470,
-  "sha256": "55796b98a729b320e20c5666538715dda5279e480cf2b08ae677a19e302e91b2"
+  "architecture": "ARM64",
+  "downloadUrl": "https://github.com/ZyH12356d/nar-htaung-releases/releases/download/v1.3/nar-htaung-lite-1.3.apk",
+  "fileName": "nar-htaung-lite-1.3.apk",
+  "fileSizeBytes": 25906919,
+  "sha256": "5f136044ee96541981f78e6187d822475c4d76ccb78386ec4766c84573f469c4"
 }

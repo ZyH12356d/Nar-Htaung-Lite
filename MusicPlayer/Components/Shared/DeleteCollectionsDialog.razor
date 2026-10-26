@@ -4,9 +4,10 @@
     <p class="dialog-description">@(Collections.Count == 1 ? $"“{Collections[0].Name}” will be removed." : $"{Collections.Count} selected collections will be removed.") Choose what happens to their downloaded songs.</p>
     <fieldset class="delete-options" disabled="@Busy">
         <legend class="sr-only">Downloaded songs</legend>
-        <label class="delete-option"><input type="radio" name="@_choiceName" checked="@(!_deleteSongs)" @onchange="() => _deleteSongs = false" /><span><strong>Keep downloaded songs</strong><small>Delete only the @(Collections.Count == 1 ? "collection" : "collections"). All songs stay in All downloads and their other collections.</small></span></label>
-        <label class="delete-option"><input type="radio" name="@_choiceName" checked="@_deleteSongs" @onchange="() => _deleteSongs = true" /><span><strong>Delete downloaded songs too</strong><small>@SongCount @(SongCount == 1 ? "track" : "tracks") will be deleted from your device and every collection, including songs shared with other collections.</small></span></label>
+        <label class="delete-option"><input type="radio" name="@_choiceName" checked="@(!_deleteSongs)" @onchange="() => _deleteSongs = false" /><span><strong>Keep downloaded songs</strong><small>Delete only the @(Collections.Count == 1 ? "collection" : "collections"). All songs stay in All music and their other collections.</small></span></label>
+        <label class="delete-option"><input type="radio" name="@_choiceName" checked="@_deleteSongs" @onchange="() => _deleteSongs = true" /><span><strong>@(HasLocalTracks ? "Remove these songs too" : "Delete downloaded songs too")</strong><small>@if (HasLocalTracks) { <span>@SongCount @(SongCount == 1 ? "track" : "tracks") will leave this library and every collection. App downloads will be deleted; original device audio files will stay.</span> } else { <span>@SongCount @(SongCount == 1 ? "track" : "tracks") will be deleted from your device and every collection, including songs shared with other collections.</span> }</small></span></label>
     </fieldset>
+    @if (HasLocalTracks) { <p class="dialog-description">Original device audio files are never deleted. Removing synced songs from the library leaves those files in their folders; Sync can add them again.</p> }
     @if (!string.IsNullOrEmpty(Error)) { <p class="notice notice-error" role="alert">@Error</p> }
     <div class="collection-dialog-actions">
         <button class="button button-secondary" @onclick="OnCancel" disabled="@Busy" autofocus>Cancel</button>
@@ -17,6 +18,7 @@
 @code {
     [Parameter, EditorRequired] public IReadOnlyList<MusicCollection> Collections { get; set; } = Array.Empty<MusicCollection>();
     [Parameter] public int SongCount { get; set; }
+    [Parameter] public bool HasLocalTracks { get; set; }
     [Parameter] public bool Busy { get; set; }
     [Parameter] public string? Error { get; set; }
     [Parameter] public EventCallback OnCancel { get; set; }

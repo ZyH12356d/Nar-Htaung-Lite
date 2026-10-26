@@ -1,0 +1,32 @@
+@inject MusicPlayer.Services.LocalMusicSyncService Sync
+@implements IDisposable
+
+@if (Sync.IsSupported)
+{
+    <section class="local-music-sync" aria-label="Device music">
+        <div><p class="eyebrow">ALREADY ON YOUR DEVICE</p><h2>Your music, right here.</h2><p>Sync audio by folder. Your files stay where they are.</p></div>
+        <button class="button button-secondary" @onclick="SyncMusic" disabled="@_syncing">@if (_syncing) { <span class="spinner small"></span> } else { <AppIcon Name="music" Size="18" /> }@(_syncing ? "Syncing music…" : "Sync device music")</button>
+        @if (!string.IsNullOrEmpty(_message)) { <p class="local-sync-message @(_error ? "danger-text" : "")" role="@(_error ? "alert" : "status")">@_message</p> }
+        @if (_permissionDenied) { <button class="text-button" @onclick="Sync.OpenSettings">Open app settings</button> }
+    </section>
+}
+@code {
+    private readonly CancellationTokenSource _lifetime = new();
+    private bool _syncing, _error, _permissionDenied, _disposed;
+    private string _message = "";
+    private async Task SyncMusic()
+    {
+        if (_syncing) return;
+        _syncing = true; _error = _permissionDenied = false; _message = "";
+        try
+        {
+            var result = await Sync.SyncAsync(_lifetime.Token);
+            _message = $"Synced {result.Tracks} {(result.Tracks == 1 ? "song" : "songs")} from {result.Folders} {(result.Folders == 1 ? "folder" : "folders")}.";
+        }
+        catch (OperationCanceledException) when (_disposed) { }
+        catch (MusicPlayer.Services.LocalAudioAccessException ex) { _error = _permissionDenied = true; _message = ex.Message; }
+        catch (Exception ex) { _error = true; _message = $"Device music couldn’t sync. {ex.Message}"; }
+        finally { _syncing = false; }
+    }
+    public void Dispose() { _disposed = true; _lifetime.Cancel(); _lifetime.Dispose(); }
+}

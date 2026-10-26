@@ -62,8 +62,8 @@ public partial class LibraryService
         {
             var snapshot = await MainThread.InvokeOnMainThreadAsync(() => Songs.ToList());
             // Checking the local cache stays off the UI thread. Existing covers aren't loaded into memory.
-            var missing = await Task.Run(() => snapshot.Where(s =>
-                !ArtworkFiles.IsManagedPath(_root, s.ThumbnailPath) || !File.Exists(s.ThumbnailPath)).ToList());
+            var missing = await Task.Run(() => snapshot.Where(s => !s.IsLocal && (
+                !ArtworkFiles.IsManagedPath(_root, s.ThumbnailPath) || !File.Exists(s.ThumbnailPath))).ToList());
             var pendingUiUpdate = 0;
             foreach (var song in missing)
             {

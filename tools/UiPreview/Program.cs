@@ -10,6 +10,7 @@ builder.Services.AddRazorComponents().AddInteractiveServerComponents();
 // The fixture host has no persisted sessions or accounts; keep its keys in memory.
 builder.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
 builder.Services.AddScoped<LibraryService>();
+builder.Services.AddScoped<LocalMusicSyncService>();
 builder.Services.AddScoped<PlayerService>();
 builder.Services.AddScoped<DownloadService>();
 builder.Services.AddScoped<NavigationService>();

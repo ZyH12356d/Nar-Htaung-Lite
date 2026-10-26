@@ -3,6 +3,10 @@ using MusicPlayer.Services;
 
 var tests = new (string Name, Func<Task> Run)[]
 {
+    ("Device music sync is explicit, groups distinct folders, preserves manual downloads, and keeps originals", LocalMusicRegression.SyncAndMembershipAsync),
+    ("Denied, revoked, cancelled, overlapping, and failed device syncs preserve the catalog", LocalMusicRegression.AccessAndRollbackAsync),
+    ("Device URI playback supports controls and handles revoked access without prompting", LocalMusicRegression.PlaybackAsync),
+    ("Local audio schema migration preserves version-one downloads and collection membership", LocalMusicRegression.SchemaUpgradeAsync),
     ("Synced lyrics parse timestamps, offsets, repeats, gaps, and seeks", LyricsRegression.TimingAsync),
     ("Playback progress coalesces timer work while the UI is busy", PlaybackRegression.ProgressBacklogAsync),
     ("YouTube lyrics matching keeps Burmese marks and rejects uncertain recordings", LyricsRegression.MatchingAsync),

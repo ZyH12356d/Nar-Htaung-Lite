@@ -5,19 +5,19 @@ using MusicPlayer.Models;
 namespace MusicPlayer.Services;
 
 // All public operations run on a worker: Microsoft.Data.Sqlite's async methods still do synchronous I/O.
-public sealed class LibraryDatabase(string root)
+public sealed partial class LibraryDatabase(string root)
 {
     // Root the native provider for trimming and initialize it on the database worker.
     private static readonly Lazy<bool> NativeProvider = new(() => { SQLitePCL.Batteries_V2.Init(); return true; });
 
     public string DatabasePath { get; } = Path.Combine(root, "library.db");
-    private const string SongColumns = "Id,Title,Author,FilePath,VideoId,AddedAtUtcTicks,ThumbnailUrl,ThumbnailPath,ThumbnailRevision";
+    private const string SongColumns = "Id,Title,Author,FilePath,VideoId,AddedAtUtcTicks,ThumbnailUrl,ThumbnailPath,ThumbnailRevision,IsLocal,LocalFolderKey";
 
     public Task<CatalogSnapshot> LoadAsync() => Task.Run(async () =>
     {
         using var db = Open();
         var version = Convert.ToInt32(Scalar(db, null, "PRAGMA user_version"));
-        if (version > 1) throw new IOException("This library was created by a newer app version.");
+        if (version > 2) throw new IOException("This library was created by a newer app version.");
         using (var schema = db.BeginTransaction())
         {
             Execute(db, schema, """
@@ -35,8 +35,17 @@ public sealed class LibraryDatabase(string root)
                     SongId TEXT NOT NULL REFERENCES Songs(Id) ON DELETE CASCADE,
                     PRIMARY KEY(CollectionId, SongId));
                 CREATE INDEX IF NOT EXISTS IX_CollectionSongs_SongId ON CollectionSongs(SongId);
-                PRAGMA user_version=1;
                 """);
+            if (version < 2)
+                Execute(db, schema, """
+                    ALTER TABLE Songs ADD COLUMN IsLocal INTEGER NOT NULL DEFAULT 0;
+                    ALTER TABLE Songs ADD COLUMN LocalFolderKey TEXT NOT NULL DEFAULT '';
+                    ALTER TABLE Collections ADD COLUMN FolderKey TEXT NOT NULL DEFAULT '';
+                    ALTER TABLE Collections ADD COLUMN FolderPath TEXT NOT NULL DEFAULT '';
+                    ALTER TABLE CollectionSongs ADD COLUMN IsAutomatic INTEGER NOT NULL DEFAULT 0;
+                    CREATE UNIQUE INDEX IX_Collections_FolderKey ON Collections(FolderKey) WHERE FolderKey<>'';
+                    PRAGMA user_version=2;
+                    """);
             schema.Commit();
         }
 
@@ -69,7 +78,7 @@ public sealed class LibraryDatabase(string root)
             // Restores can retain old absolute paths. Repair them before removing missing records.
             foreach (var song in songs)
             {
-                var audio = ResolveAudioPath(song.FilePath);
+                var audio = song.IsLocal ? song.FilePath : ResolveAudioPath(song.FilePath);
                 var cover = ResolveArtworkPath(song.ThumbnailPath);
                 if (audio == song.FilePath && cover == song.ThumbnailPath) continue;
                 Execute(db, cleanup, "UPDATE Songs SET FilePath=$path,ThumbnailPath=$cover WHERE Id=$id",
@@ -77,13 +86,13 @@ public sealed class LibraryDatabase(string root)
                 song.FilePath = audio;
                 song.ThumbnailPath = cover;
             }
-            foreach (var song in songs.Where(s => !File.Exists(s.FilePath)))
+            foreach (var song in songs.Where(s => !s.IsLocal && !File.Exists(s.FilePath)))
             {
                 // Recover a deletion interrupted before its database commit.
                 var staged = AudioFilePaths.FindStagedDeletion(song.FilePath);
                 if (staged is not null) File.Move(staged, song.FilePath);
             }
-            foreach (var missing in songs.Where(s => !File.Exists(s.FilePath)).ToList())
+            foreach (var missing in songs.Where(s => !s.IsLocal && !File.Exists(s.FilePath)).ToList())
             {
                 Execute(db, cleanup, "DELETE FROM Songs WHERE Id=$id", ("$id", missing.Id));
                 songs.Remove(missing);
@@ -292,28 +301,30 @@ public sealed class LibraryDatabase(string root)
         var existing = Scalar(db, transaction, "SELECT Id FROM Songs WHERE FilePath=$path", ("$path", song.FilePath)) as string;
         if (existing is not null) song.Id = existing;
         Execute(db, transaction, """
-            INSERT INTO Songs(Id,Title,Author,FilePath,VideoId,AddedAtUtcTicks,ThumbnailUrl,ThumbnailPath,ThumbnailRevision)
-            VALUES($id,$title,$author,$path,$video,$date,$url,$cover,$revision)
+            INSERT INTO Songs(Id,Title,Author,FilePath,VideoId,AddedAtUtcTicks,ThumbnailUrl,ThumbnailPath,ThumbnailRevision,IsLocal,LocalFolderKey)
+            VALUES($id,$title,$author,$path,$video,$date,$url,$cover,$revision,$local,$folder)
             ON CONFLICT(FilePath) DO UPDATE SET Title=excluded.Title,Author=excluded.Author,VideoId=excluded.VideoId,
-                ThumbnailUrl=excluded.ThumbnailUrl,ThumbnailPath=excluded.ThumbnailPath,ThumbnailRevision=excluded.ThumbnailRevision
+                ThumbnailUrl=excluded.ThumbnailUrl,ThumbnailPath=excluded.ThumbnailPath,ThumbnailRevision=excluded.ThumbnailRevision,
+                IsLocal=excluded.IsLocal,LocalFolderKey=excluded.LocalFolderKey
             """,
             ("$id", song.Id), ("$title", song.Title), ("$author", song.Author), ("$path", song.FilePath),
-            ("$video", song.VideoId), ("$date", song.AddedAtUtcTicks), ("$url", song.ThumbnailUrl), ("$cover", song.ThumbnailPath), ("$revision", song.ThumbnailRevision));
+            ("$video", song.VideoId), ("$date", song.AddedAtUtcTicks), ("$url", song.ThumbnailUrl), ("$cover", song.ThumbnailPath), ("$revision", song.ThumbnailRevision),
+            ("$local", song.IsLocal ? 1 : 0), ("$folder", song.LocalFolderKey));
     }
 
     private static void InsertMemberships(SqliteConnection db, SqliteTransaction transaction, string collectionId, IEnumerable<string> paths)
     {
         foreach (var path in paths.Where(path => !string.IsNullOrWhiteSpace(path)).Distinct())
-            Execute(db, transaction, "INSERT OR IGNORE INTO CollectionSongs(CollectionId,SongId) SELECT $collection,Id FROM Songs WHERE FilePath=$path",
+            Execute(db, transaction, "INSERT INTO CollectionSongs(CollectionId,SongId) SELECT $collection,Id FROM Songs WHERE FilePath=$path ON CONFLICT(CollectionId,SongId) DO UPDATE SET IsAutomatic=0",
                 ("$collection", collectionId), ("$path", path));
     }
 
     private static List<MusicCollection> ReadCollections(SqliteConnection db)
     {
         var collections = new List<MusicCollection>();
-        using (var command = Command(db, null, "SELECT Id,Name FROM Collections ORDER BY CreatedAtUtcTicks,Id"))
+        using (var command = Command(db, null, "SELECT Id,Name,FolderKey,FolderPath FROM Collections ORDER BY CreatedAtUtcTicks,Id"))
         using (var reader = command.ExecuteReader())
-            while (reader.Read()) collections.Add(new MusicCollection { Id = reader.GetString(0), Name = reader.GetString(1) });
+            while (reader.Read()) collections.Add(new MusicCollection { Id = reader.GetString(0), Name = reader.GetString(1), FolderKey = reader.GetString(2), FolderPath = reader.GetString(3) });
         var byId = collections.ToDictionary(c => c.Id);
         using (var command = Command(db, null, "SELECT cs.CollectionId,s.FilePath FROM CollectionSongs cs JOIN Songs s ON s.Id=cs.SongId"))
         using (var reader = command.ExecuteReader())
@@ -324,7 +335,8 @@ public sealed class LibraryDatabase(string root)
     private static Song ReadSong(SqliteDataReader reader) => new()
     {
         Id = reader.GetString(0), Title = reader.GetString(1), Author = reader.GetString(2), FilePath = reader.GetString(3),
-        VideoId = reader.GetString(4), AddedAtUtcTicks = reader.GetInt64(5), ThumbnailUrl = reader.GetString(6), ThumbnailPath = reader.GetString(7), ThumbnailRevision = reader.GetInt64(8)
+        VideoId = reader.GetString(4), AddedAtUtcTicks = reader.GetInt64(5), ThumbnailUrl = reader.GetString(6), ThumbnailPath = reader.GetString(7), ThumbnailRevision = reader.GetInt64(8),
+        IsLocal = reader.GetInt64(9) != 0, LocalFolderKey = reader.GetString(10)
     };
 
     private static bool HasMarker(SqliteConnection db, string key) => Scalar(db, null, "SELECT Value FROM Metadata WHERE Key=$key", ("$key", key)) is not null;

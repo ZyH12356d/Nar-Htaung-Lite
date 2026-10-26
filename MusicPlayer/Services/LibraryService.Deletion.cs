@@ -37,6 +37,7 @@ public partial class LibraryService
                 {
                     foreach (var song in targets.Songs)
                     {
+                        if (song.IsLocal) continue;
                         if (!File.Exists(song.FilePath)) continue;
                         var temporary = AudioFilePaths.CreateDeletionPath(song.FilePath);
                         File.Move(song.FilePath, temporary);

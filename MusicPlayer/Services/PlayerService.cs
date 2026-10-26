@@ -12,8 +12,9 @@ public class PlayerService : INotifyPropertyChanged, IDisposable
     private readonly IAudioManager _audioManager;
     private readonly IMediaNotificationService _notificationService;
     private readonly LibraryService _library;
+    private readonly ILocalAudioSource _localAudio;
     private readonly Timer _progressTimer = new(200) { AutoReset = true };
-    private IAudioPlayer? _audioPlayer;
+    private ITrackAudioPlayer? _audioPlayer;
     private Stream? _audioStream;
     private IReadOnlyList<Song> _playlist = Array.Empty<Song>();
     private Dictionary<string, int> _songIndex = new();
@@ -23,11 +24,13 @@ public class PlayerService : INotifyPropertyChanged, IDisposable
     private int _progressUpdateQueued;
     private Task? _initialization;
 
-    public PlayerService(IAudioManager audioManager, IMediaNotificationService notificationService, LibraryService library)
+    public PlayerService(IAudioManager audioManager, IMediaNotificationService notificationService, LibraryService library,
+        ILocalAudioSource? localAudio = null)
     {
         _audioManager = audioManager;
         _notificationService = notificationService;
         _library = library;
+        _localAudio = localAudio ?? new UnsupportedLocalAudioSource();
         _library.QueueChanged += LibraryChanged;
         _library.ArtworkUpdated += ArtworkChanged;
         _progressTimer.Elapsed += (_, _) => QueueProgressUpdate();
@@ -36,7 +39,7 @@ public class PlayerService : INotifyPropertyChanged, IDisposable
     // Only the player changes the queue. Visiting Home or repairing artwork must not replace it.
     public IReadOnlyList<Song> Playlist => _playlist;
     public string? ActiveCollectionId { get; private set; }
-    public string ActiveCollectionName => ActiveCollectionId is null ? "All downloads"
+    public string ActiveCollectionName => ActiveCollectionId is null ? "All music"
         : _library.Collections.FirstOrDefault(c => c.Id == ActiveCollectionId)?.Name ?? "Collection";
     public Song? CurrentSong { get => _currentSong; private set { _currentSong = value; OnPropertyChanged(); } }
     public bool IsPlaying { get => _isPlaying; private set { _isPlaying = value; OnPropertyChanged(); } }
@@ -46,6 +49,8 @@ public class PlayerService : INotifyPropertyChanged, IDisposable
     public double CurrentPosition { get => _currentPosition; private set { _currentPosition = value; OnPropertyChanged(); } }
     public double Duration { get => _duration; private set { _duration = value; OnPropertyChanged(); } }
     public event PropertyChangedEventHandler? PropertyChanged;
+    private string _playbackError = "";
+    public string PlaybackError { get => _playbackError; private set { _playbackError = value; OnPropertyChanged(); } }
     private void OnPropertyChanged([CallerMemberName] string? name = null) => PropertyChanged?.Invoke(this, new(name));
 
     public Task InitializeAsync() => _initialization ??= InitializeCoreAsync();
@@ -160,6 +165,7 @@ public class PlayerService : INotifyPropertyChanged, IDisposable
     private void PlayCore(Song song, double resumeAt = 0)
     {
         StopNativePlayer();
+        PlaybackError = "";
         try
         {
             // Drop the previous source even if the new file cannot be opened or decoded.
@@ -167,9 +173,14 @@ public class PlayerService : INotifyPropertyChanged, IDisposable
             Duration = CurrentPosition = _resumePosition = 0;
             Preferences.Set("LastSongPath", song.FilePath);
             Preferences.Set("LastSongPosition", 0.0);
-            _audioStream = new FileStream(song.FilePath, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
-            _audioPlayer = _audioManager.CreatePlayer(_audioStream);
+            if (song.IsLocal) _audioPlayer = _localAudio.CreatePlayer(song.FilePath);
+            else
+            {
+                _audioStream = new FileStream(song.FilePath, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+                _audioPlayer = new PluginTrackAudioPlayer(_audioManager.CreatePlayer(_audioStream));
+            }
             _audioPlayer.PlaybackEnded += OnPlaybackEnded;
+            _audioPlayer.PlaybackFailed += OnPlaybackFailed;
             Duration = _audioPlayer.Duration;
             CurrentPosition = resumeAt > 0 && resumeAt < Duration ? resumeAt : 0;
             if (CurrentPosition > 0) _audioPlayer.Seek(CurrentPosition);
@@ -182,6 +193,9 @@ public class PlayerService : INotifyPropertyChanged, IDisposable
         }
         catch (Exception ex)
         {
+            PlaybackError = song.IsLocal
+                ? "This device song could not be played. Sync device music to refresh access and check that the file is still available and supported by your device."
+                : "This song could not be played. Check that its audio file is still available.";
             StopNativePlayer();
             IsPlaying = false;
             _notificationService.Clear();
@@ -195,6 +209,7 @@ public class PlayerService : INotifyPropertyChanged, IDisposable
         if (_audioPlayer is not null)
         {
             _audioPlayer.PlaybackEnded -= OnPlaybackEnded;
+            _audioPlayer.PlaybackFailed -= OnPlaybackFailed;
             _audioPlayer.Stop();
             _audioPlayer.Dispose();
             _audioPlayer = null;
@@ -229,6 +244,15 @@ public class PlayerService : INotifyPropertyChanged, IDisposable
         if (_disposed || (sender is not null && !ReferenceEquals(sender, _audioPlayer))) return;
         _progressTimer.Stop();
         TrackEndedCore();
+    });
+
+    private void OnPlaybackFailed(object? sender, EventArgs e) => MainThread.BeginInvokeOnMainThread(() =>
+    {
+        if (_disposed || !ReferenceEquals(sender, _audioPlayer)) return;
+        StopNativePlayer();
+        IsPlaying = false;
+        PlaybackError = "This device audio could not be played. Sync device music to refresh access, or choose another song.";
+        _notificationService.Clear();
     });
 
     public Task TogglePlayPause() => RunAsync(TogglePlayPauseCore);

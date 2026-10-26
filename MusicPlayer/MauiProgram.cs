@@ -32,6 +32,7 @@ namespace MusicPlayer
             builder.Services.AddSingleton<MusicPlayer.Services.CoverArtService>();
             builder.Services.AddSingleton<MusicPlayer.Services.NavigationService>();
             builder.Services.AddSingleton<MusicPlayer.Services.LibraryService>();
+            builder.Services.AddSingleton<Services.LocalMusicSyncService>();
             // Keep cancellable lyrics traffic off AndroidMessageHandler's native
             // disconnect path. This client is independent of YouTube and artwork.
             builder.Services.AddKeyedSingleton<HttpClient>("lyrics", (_, _) =>
@@ -47,9 +48,11 @@ namespace MusicPlayer
                 }));
             
 #if ANDROID
+            builder.Services.AddSingleton<Services.ILocalAudioSource, Platforms.Android.AndroidLocalAudioSource>();
             builder.Services.AddSingleton<MusicPlayer.Services.IMediaNotificationService, MusicPlayer.Platforms.Android.MediaNotificationService>();
             builder.Services.AddSingleton<MusicPlayer.Services.IDownloadNotificationService, MusicPlayer.Platforms.Android.DownloadNotificationService>();
 #else
+            builder.Services.AddSingleton<Services.ILocalAudioSource, Services.UnsupportedLocalAudioSource>();
             builder.Services.AddSingleton<MusicPlayer.Services.IMediaNotificationService, MusicPlayer.Services.StubMediaNotificationService>();
             builder.Services.AddSingleton<MusicPlayer.Services.IDownloadNotificationService, MusicPlayer.Services.StubDownloadNotificationService>();
 #endif

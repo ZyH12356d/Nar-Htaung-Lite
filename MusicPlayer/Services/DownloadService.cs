@@ -302,7 +302,7 @@ namespace MusicPlayer.Services
             }
             catch (Exception ex)
             {
-                item.ErrorMessage = "Saved to All downloads, but the selected collection could not be updated.";
+                item.ErrorMessage = "Saved to All music, but the selected collection could not be updated.";
                 _logger.LogWarning(ex, "Could not add {VideoId} to its selected collections.", item.VideoId);
             }
             item.Progress = 100;

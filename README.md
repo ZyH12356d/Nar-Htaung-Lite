@@ -1,5 +1,11 @@
 # MusicPlayer
 
+On Android, tap **Sync device music** on Home or Collections to include audio already on
+the device. Permission is requested only by that action. Songs are grouped by folder name;
+these groups can also contain app downloads without copying files into those folders.
+**All music** combines downloads and synced songs. Original device audio is read in place
+and is never deleted when removed from the library. See [Device music](docs/LocalMusic.md).
+
 Now playing includes LRCLIB lyrics with a Spotify-style full-screen view, synchronized
 line highlighting, automatic scrolling, and tap-to-seek. Choose lyrics lets you preview
 and correct uncertain YouTube title matches. Confirmed matches work offline, and Timing
@@ -9,15 +15,17 @@ New downloads use short, unique storage filenames. Full song titles stay in the 
 audio tags. Deletion uses short staging names too, so older downloads with long filenames
 can still be removed, rolled back after a failed save, or recovered after an interrupted delete.
 
-Use Select tracks on Home or in All downloads to delete several downloaded songs at once.
+Use Select tracks on Home or in All music to delete several downloaded songs at once.
 Select all includes the entire current list, including tracks outside the visible scroll window.
 On Home it applies to the current search filter; changing the filter clears the selection.
-Confirming deletes those songs from the device and all collections. Cancel keeps the selection.
+Confirming removes those songs from the library and all collections. App download files are
+deleted; original synced device files stay in place. Cancel keeps the selection.
 
 On the Collections screen, select several collections or use an individual collection's delete
 button. The confirmation defaults to keeping downloaded songs, or you can choose to delete
-their songs from the device and every collection. Shared songs are counted and deleted once.
-All downloads is built in and cannot be deleted. Inside a custom collection, Remove selected
+their songs from the library and every collection. Only app download files are deleted;
+synced originals remain on the device. Shared songs are counted and removed once.
+All music is built in and cannot be deleted. Inside a custom collection, Remove selected
 only removes membership and keeps downloaded audio. The add/create song picker also has Select all.
 Batch changes commit together, and a failed database write restores the staged audio.
 
@@ -32,7 +40,7 @@ as Unknown artist; explicitly unavailable entries are skipped without blocking t
 
 Preview the tracks, download all of them, or uncheck tracks to download a selection.
 Optionally save them to a collection, using the playlist title or a name of your choice.
-A collection with the same name is reused. Every download also appears in All downloads.
+A collection with the same name is reused. Every download also appears in All music.
 Already saved audio is reused, and tracks already in the queue are not queued twice.
 
 Private or unavailable playlists show an error. Individual download failures can be retried

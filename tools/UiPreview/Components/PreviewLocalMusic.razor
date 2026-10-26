@@ -1,0 +1,5 @@
+@page "/preview/local-music"
+@inject MusicPlayer.Services.LocalMusicSyncService Sync
+
+<div class="page"><p class="eyebrow">DEVICE MUSIC FIXTURE</p><button class="button button-secondary" @onclick="() => Sync.AllowAccess = !Sync.AllowAccess">@(Sync.AllowAccess ? "Simulate denied access" : "Simulate allowed access")</button></div>
+<MusicPlayer.Components.Pages.Home />

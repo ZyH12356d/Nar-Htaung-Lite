@@ -9,6 +9,7 @@
     <nav id="site-nav" aria-label="Main navigation" [class.is-open]="menuOpen()">
       <a href="#features" (click)="closeMenu()">The little things</a>
       <a href="#inside" (click)="closeMenu()">Take a look</a>
+      <a href="#whats-new" (click)="closeMenu()">What's new</a>
       <a href="#questions" (click)="closeMenu()">Good to know</a>
       <a class="button nav-download" href="#download" (click)="closeMenu()">Get the app <app-icon name="arrow" /></a>
     </nav>
@@ -25,7 +26,7 @@
       <div class="hero-copy">
         <p class="eyebrow hero-eyebrow"><span class="status-dot"></span> A LITTLE SPACE FOR YOUR SOUNDTRACK</p>
         <h1>Your music.<br /><span>Your moment.</span></h1>
-        <p class="hero-description">The songs you come back to.<br class="desktop-break" /> The moments you make your own.<br />Keep them close with Nar Htaung Lite.</p>
+        <p class="hero-description">The songs already on your phone.<br class="desktop-break" /> The playlists you want to keep.<br />Bring them together with Nar Htaung Lite.</p>
         <div class="hero-actions">
           <a class="button button-primary" [href]="release.downloadUrl" [download]="release.fileName">
             <app-icon name="download" /> Download for Android <app-icon class="button-arrow" name="arrow" />
@@ -40,7 +41,7 @@
         <div class="handwritten" aria-hidden="true">your everyday escape
           <svg viewBox="0 0 100 64" fill="none"><path d="M5 8c70-10 100 15 60 46m-4-15 3 17 17-5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" /></svg>
         </div>
-        <div class="phone hero-phone"><img src="images/app-player.png" width="390" height="844" fetchpriority="high" alt="Nar Htaung Lite playing Rain over Yangon in a sample library" /></div>
+        <div class="phone hero-phone"><img src="images/app-player.png" width="390" height="844" fetchpriority="high" alt="Nar Htaung Lite playing Midnight on the way home in a sample library" /></div>
         <div class="floating-note"><span class="note-icon"><app-icon name="offline" /></span><span><strong>A little off the grid.</strong><small>Your saved music comes along.</small></span></div>
         <div class="on-repeat" aria-hidden="true"><span class="tiny-wave"><i></i><i></i><i></i><i></i><i></i></span><span>GOOD DAYS.<br /><strong>ON REPEAT.</strong></span></div>
       </div>
@@ -61,9 +62,9 @@
         <div class="record-doodle" aria-hidden="true"><div class="record"><span><app-icon name="music" /></span></div><span class="record-caption">some things<br /><em>just feel right.</em></span></div>
       </div>
       <div class="feature-list">
-        <article class="feature-row"><span class="feature-number">01</span><div><span class="feature-icon"><app-icon name="download" /></span><h3>Save it. Keep it close.</h3><p>Download a track once, then take it with you. Your saved music is ready when the connection isn't.</p></div></article>
-        <article class="feature-row"><span class="feature-number">02</span><div><span class="feature-icon"><app-icon name="collection" /></span><h3>Every mood gets a collection.</h3><p>Late-night favorites. Sunday mornings. Something for the road. Make collections from the songs you already love.</p></div></article>
-        <article class="feature-row"><span class="feature-number">03</span><div><span class="feature-icon"><app-icon name="headphones" /></span><h3>Stay in the moment.</h3><p>Skip, pause, or go back without losing your place. The mini player and notification controls keep your collection playing.</p></div></article>
+        <article class="feature-row"><span class="feature-number">01</span><div><span class="feature-icon"><app-icon name="music" /></span><h3>Your phone already has a soundtrack.</h3><p>Tap Sync to bring device audio into your library, grouped by folder. Your original songs stay exactly where they are.</p></div></article>
+        <article class="feature-row"><span class="feature-number">02</span><div><span class="feature-icon"><app-icon name="download" /></span><h3>A whole playlist for the road.</h3><p>Paste a playlist link and pick your tracks. Save them once, pause when you need to, and listen when the connection is gone.</p></div></article>
+        <article class="feature-row"><span class="feature-number">03</span><div><span class="feature-icon"><app-icon name="headphones" /></span><h3>Let the words come along.</h3><p>Follow synced lyrics, tap a line to find your place, and keep your chosen lyrics for the next offline listen.</p></div></article>
       </div>
     </div>
   </section>
@@ -82,13 +83,24 @@
             </button>
           }
         </div>
-        <div class="screen-description" aria-live="polite"><span class="screen-index">0{{ selectedScreen() + 1 }} / 03</span><h3>{{ screens[selectedScreen()].title }}</h3><p>{{ screens[selectedScreen()].description }}</p></div>
+        <div class="screen-description" aria-live="polite"><span class="screen-index">0{{ selectedScreen() + 1 }} / 0{{ screens.length }}</span><h3>{{ screens[selectedScreen()].title }}</h3><p>{{ screens[selectedScreen()].description }}</p></div>
         <p class="preview-note">App previews shown with a sample library.</p>
       </div>
       <div class="screen-stage" role="tabpanel" id="screen-panel" [attr.aria-labelledby]="'screen-tab-' + selectedScreen()" tabindex="0">
         <span class="stage-star star-one" aria-hidden="true">✳</span><span class="stage-star star-two" aria-hidden="true">✳</span>
         <div class="phone gallery-phone"><img [src]="screens[selectedScreen()].image" [alt]="screens[selectedScreen()].alt" width="390" height="844" loading="lazy" decoding="async" /></div>
         <span class="stage-label" aria-hidden="true">SMALL APP.<br />A WHOLE LOT OF FEELING.</span>
+      </div>
+    </div>
+  </section>
+
+  <section id="whats-new" class="release-section section-pad">
+    <div class="shell">
+      <div class="release-heading"><p class="eyebrow">NEW IN {{ release.channel.toUpperCase() }} {{ release.version }}</p><h2>A little more<br /><span>of your music.</span></h2><p>Local songs, whole playlists, and the words you love. Here’s what’s new since 1.2.</p></div>
+      <div class="release-grid">
+        @for (feature of releaseHighlights; track feature.title) {
+          <article class="release-feature"><span class="feature-icon"><app-icon [name]="feature.icon" /></span><div><h3>{{ feature.title }}</h3><p>{{ feature.description }}</p></div></article>
+        }
       </div>
     </div>
   </section>
@@ -102,12 +114,12 @@
           <div class="download-specs"><span>VERSION<strong>{{ release.version }}</strong></span><span>FOR ANDROID<strong>{{ release.minimumAndroidVersion }}+ · {{ release.architecture }}</strong></span>@if (fileSize) { <span>DOWNLOAD<strong>{{ fileSize }}</strong></span> }</div>
           <a class="button button-primary download-main" [href]="release.downloadUrl" [download]="release.fileName"><app-icon name="download" /> Download Android APK <app-icon class="button-arrow" name="arrow" /></a>
           <p class="download-hint"><app-icon name="check" /> Direct APK download</p>
-          <details class="release-notes"><summary>What's in this version <app-icon name="chevron" /></summary><ul><li>Offline playback and custom collections.</li><li>Collection shuffle and playback controls in notifications.</li><li>A refreshed player, app icon, and opening screen.</li><li>Improved library storage and browsing for larger collections.</li></ul></details>
+          <details class="release-notes"><summary>What's in version {{ release.version }} <app-icon name="chevron" /></summary><ul>@for (feature of releaseHighlights; track feature.title) { <li>{{ feature.title }}.</li> }</ul></details>
         </div>
         <ol class="install-steps" aria-label="How to install">
           <li><span class="step-number">01</span><div><h3>Make a little space.</h3><p>Tap the download button to save the Android APK to your phone.</p></div></li>
           <li><span class="step-number">02</span><div><h3>Let your phone guide you.</h3><p>Open the downloaded file and follow Android's installation prompts. Allow installation from your browser if asked.</p></div></li>
-          <li><span class="step-number">03</span><div><h3>Find your first favorite.</h3><p>Open Nar Htaung Lite, find a song, and start building your own soundtrack.</p></div></li>
+          <li><span class="step-number">03</span><div><h3>Bring your music along.</h3><p>Tap Sync device music to add songs already on your phone, or search for a track or playlist to download.</p></div></li>
         </ol>
       </div>
     </div>
@@ -126,7 +138,8 @@
   <div class="dialog-heading"><span class="eyebrow">YOUR SPACE</span><button class="dialog-close" type="button" aria-label="Close privacy notes" (click)="closePrivacy()" autofocus><app-icon name="close" /></button></div>
   <h2 id="privacy-title">A note on privacy.</h2>
   <p>This website has no account system and does not add advertising or analytics scripts. Website and download hosting providers may keep their own request logs.</p>
-  <p>In the current Android app, downloaded music and collection records are stored on your device. Searching, downloading, and fetching missing cover artwork connect to YouTube and its image services.</p>
-  <p>Removing the app or clearing its data can remove your locally saved library.</p>
+  <p>The Android app stores downloads, collection records, device-audio references, and saved lyric choices on your device. Searching, downloading, and fetching missing cover artwork connect to YouTube and its image services. Lyrics lookup sends song metadata or your search text to LRCLIB.</p>
+  <p>Device-audio access is requested only when you tap Sync device music. Sync reads Android’s audio index and groups songs by folder; it does not upload or move those audio files.</p>
+  <p>Removing the app or clearing its data can remove app downloads and saved library records. Original device audio files remain in their own folders.</p>
   <button class="button button-primary" type="button" (click)="closePrivacy()">Got it <app-icon name="check" /></button>
 </dialog>

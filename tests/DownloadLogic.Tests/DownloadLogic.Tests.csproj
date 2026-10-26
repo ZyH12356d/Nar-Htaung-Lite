@@ -28,6 +28,13 @@
     <Compile Include="../../MusicPlayer/Services/LrcParser.cs" Link="LrcParser.cs" />
     <Compile Include="../../MusicPlayer/Services/LrclibClient.cs" Link="LrclibClient.cs" />
     <Compile Include="../../MusicPlayer/Models/MusicCollection.cs" Link="MusicCollection.cs" />
+    <Compile Include="../../MusicPlayer/Models/LocalAudioTrack.cs" Link="LocalAudioTrack.cs" />
+    <Compile Include="../../MusicPlayer/Services/ILocalAudioSource.cs" Link="ILocalAudioSource.cs" />
+    <Compile Include="../../MusicPlayer/Services/TrackAudioPlayer.cs" Link="TrackAudioPlayer.cs" />
+    <Compile Include="../../MusicPlayer/Services/ITrackAudioPlayer.cs" Link="ITrackAudioPlayer.cs" />
+    <Compile Include="../../MusicPlayer/Services/LocalMusicSyncService.cs" Link="LocalMusicSyncService.cs" />
+    <Compile Include="../../MusicPlayer/Services/LibraryDatabase.LocalAudio.cs" Link="LibraryDatabase.LocalAudio.cs" />
+    <Compile Include="../../MusicPlayer/Services/LibraryService.LocalAudio.cs" Link="LibraryService.LocalAudio.cs" />
     <Compile Include="../../MusicPlayer/Services/CoverArtService.cs" Link="CoverArtService.cs" />
     <Compile Include="../../MusicPlayer/Services/LibraryJsonContext.cs" Link="LibraryJsonContext.cs" />
     <Compile Include="../../MusicPlayer/Services/LibraryDatabase.cs" Link="LibraryDatabase.cs" />

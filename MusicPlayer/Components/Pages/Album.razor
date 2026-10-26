@@ -13,6 +13,7 @@
     @if (!string.IsNullOrEmpty(Library.CollectionError)) { <div class="notice notice-error" role="alert">@Library.CollectionError</div> }
     @if (!_showDetail)
     {
+        <LocalMusicSync />
         <div class="section-heading collection-shelves-heading"><h2>Your shelves <span class="count-label">@(Library.Collections.Count + 1)</span></h2><div class="collection-heading-actions">@if (Library.Collections.Any() && !_selectingCollections) { <button class="text-button" @onclick="() => _selectingCollections = true">Select collections</button> }<button class="button button-secondary collection-create" @onclick="OpenCreate" disabled="@(!string.IsNullOrEmpty(Library.CollectionError))"><AppIcon Name="plus" Size="18" />Create collection</button></div></div>
         @if (_selectingCollections)
         {
@@ -21,7 +22,7 @@
         <div class="collection-grid">
             <button class="collection-card default-collection" @onclick="() => OpenCollection(null)" disabled="@_selectingCollections">
                 <div class="default-collection-art"><AppIcon Name="download" Size="42" /><span>ALWAYS HERE</span></div>
-                <span class="collection-card-copy"><span class="collection-kind">DEFAULT COLLECTION</span><strong>All downloads</strong><span>@TrackCount(Library.Songs.Count) · Added automatically</span></span>
+                <span class="collection-card-copy"><span class="collection-kind">DEFAULT COLLECTION</span><strong>All music</strong><span>@TrackCount(Library.Songs.Count) · Added automatically</span></span>
             </button>
             @foreach (var collection in Library.Collections)
             {
@@ -29,21 +30,22 @@
                 <div class="collection-entry @(_selectedCollectionIds.Contains(collection.Id) ? "is-selected" : "")" @key="collection.Id">
                     <button class="collection-card" @onclick="() => CollectionClicked(collection)" aria-label="@($"{(_selectingCollections ? "Select" : "Open")} {collection.Name} collection")">
                         <TrackArtwork Source="@tracks.FirstOrDefault()?.ArtworkSource" Title="@collection.Name" />
-                        <span class="collection-card-copy"><span class="collection-kind">YOUR COLLECTION</span><strong>@collection.Name</strong><span>@TrackCount(tracks.Count)</span></span>
+                        <span class="collection-card-copy"><span class="collection-kind">@(collection.IsDeviceFolder ? "DEVICE FOLDER" : "YOUR COLLECTION")</span><strong>@collection.Name</strong><span>@TrackCount(tracks.Count)</span>@if (collection.IsDeviceFolder) { <small class="folder-path">@collection.FolderPath</small> }</span>
                     </button>
                     @if (_selectingCollections) { <label class="collection-select"><input type="checkbox" checked="@_selectedCollectionIds.Contains(collection.Id)" @onchange="() => ToggleCollection(collection.Id)" aria-label="Select @collection.Name" disabled="@_deleting" /></label> }
                     else { <button class="icon-button collection-delete" @onclick="() => AskDeleteCollection(collection)" aria-label="Delete collection: @collection.Name"><AppIcon Name="trash" Size="18" /></button> }
                 </div>
             }
         </div>
-        @if (!Library.Collections.Any()) { <div class="collection-tip"><AppIcon Name="library" Size="23" /><p>A soundtrack for a late night, a trip, or your everyday.<br /><strong>Create a collection and add songs from All downloads.</strong></p></div> }
+        @if (!Library.Collections.Any()) { <div class="collection-tip"><AppIcon Name="library" Size="23" /><p>A soundtrack for a late night, a trip, or your everyday.<br /><strong>Create a collection and add songs from All music.</strong></p></div> }
     }
     else
     {
         <button class="text-button back-link" @onclick="BackToCollections"><AppIcon Name="back" Size="18" />All collections</button>
-        <div class="collection-detail-heading"><TrackArtwork Source="@SelectedSongs.FirstOrDefault()?.ArtworkSource" Title="@SelectedName" /><div><p class="eyebrow">@(_selectedId is null ? "DEFAULT COLLECTION" : "YOUR COLLECTION")</p><h2>@SelectedName</h2><p class="muted">@TrackCount(SelectedSongs.Count)</p></div></div>
+        <div class="collection-detail-heading"><TrackArtwork Source="@SelectedSongs.FirstOrDefault()?.ArtworkSource" Title="@SelectedName" /><div><p class="eyebrow">@(_selectedId is null ? "DEFAULT COLLECTION" : SelectedCollection?.IsDeviceFolder == true ? "DEVICE FOLDER" : "YOUR COLLECTION")</p><h2>@SelectedName</h2><p class="muted">@TrackCount(SelectedSongs.Count)</p>@if (SelectedCollection?.IsDeviceFolder == true) { <p class="folder-path">@SelectedCollection.FolderPath</p> }</div></div>
+        @if (SelectedCollection?.IsDeviceFolder == true) { <p class="notice">Songs in this group come from your device folder. Downloads added here stay in the app; the folder’s files are unchanged.</p> }
         <div class="collection-toolbar">
-            <p class="muted">@(_selectedId is null ? "Every song you download is saved here." : "Songs stay in All downloads, too.")</p>
+            <p class="muted">@(_selectedId is null ? "Your downloads and synced device music, together." : "Songs stay in All music, too.")</p>
             <div class="collection-play-actions">
                 <button class="button button-primary small-button" @onclick="Shuffle" disabled="@(!SelectedSongs.Any())" aria-label="Shuffle @SelectedName"><AppIcon Name="shuffle" Size="17" />Shuffle</button>
                 @if (_selectedId is not null) { <button class="button button-secondary small-button" @onclick="OpenAdd"><AppIcon Name="plus" Size="18" />Add songs</button> }
@@ -65,7 +67,7 @@
         }
         else
         {
-            <div class="empty-state"><span class="empty-icon"><AppIcon Name="music" Size="34" /></span><h2>A little room for your favorites.</h2><p>@(_selectedId is null ? "Your downloads will appear here automatically." : "Add songs you already have in All downloads.")</p>@if (_selectedId is null) { <a class="button button-primary" href="/search">Find music <AppIcon Name="arrow" Size="18" /></a> } else { <button class="button button-primary" @onclick="OpenAdd">Add songs</button> }</div>
+            <div class="empty-state"><span class="empty-icon"><AppIcon Name="music" Size="34" /></span><h2>A little room for your favorites.</h2><p>@(_selectedId is null ? "Your downloads will appear here automatically." : "Add songs you already have in All music.")</p>@if (_selectedId is null) { <a class="button button-primary" href="/search">Find music <AppIcon Name="arrow" Size="18" /></a> } else { <button class="button button-primary" @onclick="OpenAdd">Add songs</button> }</div>
         }
     }
 </section>
@@ -79,7 +81,7 @@
                 <label class="field-label" for="collection-name">Collection name</label>
                 <input id="collection-name" class="collection-name-input" placeholder="e.g. Late night favorites" maxlength="60" @bind="_name" @bind:event="oninput" disabled="@_saving" autofocus />
             }
-            <div class="collection-selection-heading"><h3>From All downloads</h3><span class="muted">@_chosen.Count selected</span></div>
+            <div class="collection-selection-heading"><h3>From All music</h3><span class="muted">@_chosen.Count selected</span></div>
             @if (AvailableSongs.Any())
             {
                 <label class="search-field collection-filter"><AppIcon Name="search" Size="18" /><input type="search" aria-label="Filter songs to add" placeholder="Find a saved song" @bind="Filter" @bind:event="oninput" /></label>
@@ -100,11 +102,11 @@
 
 @if (_pendingTracks is not null)
 {
-    <DeleteTracksDialog Count="_pendingTracks.Length" RemoveOnly="@(_pendingTrackCollectionId is not null)" CollectionName="@_pendingTrackCollectionName" Busy="_deleting" Error="@_deleteError" OnCancel="CloseDelete" OnConfirm="ConfirmTrackDelete" />
+    <DeleteTracksDialog Count="_pendingTracks.Length" HasLocalTracks="@_pendingTracks.Any(s => s.IsLocal)" RemoveOnly="@(_pendingTrackCollectionId is not null)" CollectionName="@_pendingTrackCollectionName" Busy="_deleting" Error="@_deleteError" OnCancel="CloseDelete" OnConfirm="ConfirmTrackDelete" />
 }
 @if (_pendingCollections is not null)
 {
-    <DeleteCollectionsDialog Collections="_pendingCollections" SongCount="_pendingCollectionSongIds.Count" Busy="_deleting" Error="@_deleteError" OnCancel="CloseDelete" OnConfirm="ConfirmCollectionDelete" />
+    <DeleteCollectionsDialog Collections="_pendingCollections" SongCount="_pendingCollectionSongIds.Count" HasLocalTracks="@Library.Songs.Any(s => s.IsLocal && _pendingCollectionSongIds.Contains(s.Id))" Busy="_deleting" Error="@_deleteError" OnCancel="CloseDelete" OnConfirm="ConfirmCollectionDelete" />
 }
 
 @code {
@@ -120,7 +122,8 @@
     private MusicCollection[]? _pendingCollections;
     private string? _pendingTrackCollectionId;
     private string _pendingTrackCollectionName = "", _deleteError = "";
-    private string SelectedName => _selectedId is null ? "All downloads" : Library.Collections.FirstOrDefault(c => c.Id == _selectedId)?.Name ?? "Collection";
+    private string SelectedName => _selectedId is null ? "All music" : Library.Collections.FirstOrDefault(c => c.Id == _selectedId)?.Name ?? "Collection";
+    private MusicCollection? SelectedCollection => Library.Collections.FirstOrDefault(c => c.Id == _selectedId);
     private List<Song> SelectedSongs = new(), AvailableSongs = new(), FilteredAvailableSongs = new();
     private string Filter { get => _filter; set { _filter = value; ApplyAvailableFilter(); } }
     private void UpdateSongLists()

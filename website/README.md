@@ -4,11 +4,19 @@ A static Angular landing page for the Android app, styled with the app's charcoa
 
 ## Deploy the source on Vercel
 
-The public APK link is already configured in `release.config.json`:
+The next release APK link is configured in `release.config.json`:
 
-[Download Nar Htaung Lite 1.2](https://github.com/ZyH12356d/nar-htaung-releases/releases/download/v1.2/nar-htaung-lite-1.2.apk)
+[Nar Htaung Lite 1.3 release asset](https://github.com/ZyH12356d/nar-htaung-releases/releases/download/v1.3/nar-htaung-lite-1.3.apk)
 
-The download was verified publicly and matches the signed Android Release APK. Its size and SHA-256 checksum are recorded in the same configuration file.
+Version 1.3 is prepared locally. **Upload `artifacts/releases/nar-htaung-lite-1.3.apk` to
+the public releases repository under tag `v1.3` before deploying this website.** The byte
+size and SHA-256 in the configuration come from that signed arm64 Release APK; the public
+1.3 URL must be verified after upload. The website update alone does not publish the APK.
+
+The app is 1.3 Beta, Android version code 4. The website's feature overview, FAQs, privacy
+notes, release highlights and sample screenshots cover the changes since release commit
+`1415d10`, including device music, folder groups, playlists, synced lyrics, queue controls,
+duplicate prevention and batch cleanup. See [1.3 release notes](../docs/Release-1.3.md).
 
 1. Upload the **website source folder** to [Vercel Drop](https://vercel.com/drop), or drop the updated folder onto your existing project in Vercel.
 2. The upload root should contain `package.json`, `vercel.json`, `release.config.json`, `src`, `scripts`, and `public`.
@@ -19,7 +27,7 @@ The download was verified publicly and matches the signed Android Release APK. I
 
 **No local website build or APK_DOWNLOAD_URL environment variable is required.** If you previously configured that variable in Vercel, remove it to use the URL in `release.config.json`, or ensure it contains the same valid APK URL. Environment variables override the file.
 
-The earlier missing-URL error is resolved by the configured public release link. The `npm fund`, `allowScripts`, and `cache-dir` messages in the reported deployment log were warnings; the missing APK URL stopped that build.
+Verify that the configured APK URL is publicly downloadable before making the website live.
 
 ## Publish a new app version
 

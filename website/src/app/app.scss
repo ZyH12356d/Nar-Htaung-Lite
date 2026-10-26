@@ -103,6 +103,16 @@ h2 { font-size:clamp(35px,3.5vw,49px); line-height:1.17; font-weight:550; letter
 .screen-description h3 { margin-top:15px; font-weight:550; letter-spacing:-.5px; font-size:23px; line-height:1.4; max-width:350px; }
 .screen-description p { color:#6e7e62; font-size:13px; line-height:1.9; margin-top:13px; max-width:350px; }
 .preview-note { font-size:9px; color:#809172; margin-top:29px; }
+.release-section { background:#18251c; }
+.release-heading { max-width:650px; margin-bottom:38px; }
+.release-heading .eyebrow { color:#a9be9d; margin-bottom:20px; }
+.release-heading h2 span { color:var(--mint); }
+.release-heading>p:last-child { color:#9bae91; font-size:14px; line-height:1.8; margin-top:20px; max-width:480px; }
+.release-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px; }
+.release-feature { display:flex; align-items:flex-start; gap:17px; padding:24px; border:1px solid #c3edb521; border-radius:15px; background:#1d2d21; }
+.release-feature .feature-icon { color:var(--mint); background:#c3edb516; flex-shrink:0; margin:0; }
+.release-feature h3 { font-size:16px; font-weight:600; line-height:1.5; }
+.release-feature p { color:#a1b197; font-size:12px; line-height:1.85; margin-top:9px; }
 .screen-stage { position:relative; display:grid; place-items:center; min-height:625px; }
 .screen-stage::before { content:""; position:absolute; width:410px; height:410px; border-radius:50%; background:#d6dfcb; }
 .gallery-phone { width:262px; z-index:2; border-color:#35452f; box-shadow:0 25px 50px #2b432326; }
@@ -363,4 +373,11 @@ summary::-webkit-details-marker { display:none; }
   .gallery-phone { width:230px; }
   .screen-stage { min-height:540px; }
   .stage-label { display:none; }
+}
+@media(max-width:600px) {
+  .screen-tabs { display:flex; flex-wrap:wrap; width:100%; }
+  .screen-tabs button { flex:1 1 calc(50% - 5px); }
+  .release-grid { grid-template-columns:1fr; gap:12px; }
+  .release-feature { padding:20px; gap:13px; }
+  .release-heading h2 { font-size:42px; }
 }

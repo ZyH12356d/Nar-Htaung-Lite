@@ -7,13 +7,14 @@
         <div><p class="eyebrow">YOUR PERSONAL SOUNDTRACK</p><h1>Music for<br /><span class="accent-text">your moments.</span></h1><p class="page-description">Your favorites. Saved here. Always with you.</p></div>
         <div class="hero-record" aria-hidden="true"><div><AppIcon Name="wave" Size="36" /></div></div>
     </div>
+    <LocalMusicSync />
     @if (_loading)
     {
         <div class="loading-state" role="status"><span class="spinner"></span>Opening your library…</div>
     }
     else if (!LibraryService.Songs.Any())
     {
-        <div class="empty-state library-empty"><span class="empty-icon"><AppIcon Name="headphones" Size="38" /></span><h2>A little quiet in here.</h2><p>Find a song you love and make it the first<br />track in your offline collection.</p><a class="button button-primary" href="/search"><AppIcon Name="search" Size="18" /> Find your music</a></div>
+        <div class="empty-state library-empty"><span class="empty-icon"><AppIcon Name="headphones" Size="38" /></span><h2>A little quiet in here.</h2><p>Sync music from your device<br />or find a new favorite to download.</p><a class="button button-primary" href="/search"><AppIcon Name="search" Size="18" /> Find your music</a></div>
     }
     else
     {
@@ -51,5 +52,5 @@
 
 @if (_pendingDelete is not null)
 {
-    <DeleteTracksDialog Count="_pendingDelete.Length" Busy="_deleting" Error="@_deleteError" OnCancel="CancelDelete" OnConfirm="ConfirmDelete" />
+    <DeleteTracksDialog Count="_pendingDelete.Length" HasLocalTracks="@_pendingDelete.Any(s => s.IsLocal)" Busy="_deleting" Error="@_deleteError" OnCancel="CancelDelete" OnConfirm="ConfirmDelete" />
 }

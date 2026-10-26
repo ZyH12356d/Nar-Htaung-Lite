@@ -35,6 +35,19 @@ public class LibraryService
         LibraryUpdated?.Invoke();
     }
     public Task LoadLibraryAsync() => Task.CompletedTask;
+    public Task SyncLocalAudioAsync(IReadOnlyList<LocalAudioTrack> tracks, CancellationToken cancellationToken = default)
+    {
+        foreach (var track in tracks)
+        {
+            var song = Songs.FirstOrDefault(s => s.FilePath == track.Source);
+            if (song is null) { song = new Song { IsLocal = true, LocalFolderKey = track.FolderKey, FilePath = track.Source, Title = track.Title, Author = track.Author }; Songs.Add(song); }
+            var folder = Collections.FirstOrDefault(c => c.FolderKey == track.FolderKey);
+            if (folder is null) { folder = new MusicCollection { Name = track.FolderName, FolderKey = track.FolderKey, FolderPath = track.FolderPath }; Collections.Add(folder); }
+            if (!folder.SongPaths.Contains(song.FilePath)) folder.SongPaths.Add(song.FilePath);
+        }
+        LibraryUpdated?.Invoke();
+        return Task.CompletedTask;
+    }
     public IEnumerable<Song> GetCollectionSongs(string? id) => id is null ? Songs : Songs.Where(s => Collections.FirstOrDefault(c => c.Id == id)?.SongPaths.Contains(s.FilePath) == true);
     public Task<MusicCollection> CreateCollectionAsync(string name, IEnumerable<string> paths)
     {
@@ -74,13 +87,14 @@ public class LibraryService
 }
 public class PlayerService : INotifyPropertyChanged, IDisposable
 {
+    public string PlaybackError => "";
     private readonly LibraryService _library;
     private Song? _song;
     private bool _playing = true, _shuffle, _repeat, _expanded;
     private double _position = 62;
     public IReadOnlyList<Song> Playlist { get; private set; } = Array.Empty<Song>();
     public string? ActiveCollectionId { get; private set; }
-    public string ActiveCollectionName => ActiveCollectionId is null ? "All downloads" : _library.Collections.FirstOrDefault(c => c.Id == ActiveCollectionId)?.Name ?? "Collection";
+    public string ActiveCollectionName => ActiveCollectionId is null ? "All music" : _library.Collections.FirstOrDefault(c => c.Id == ActiveCollectionId)?.Name ?? "Collection";
     public Song? CurrentSong { get => _song; private set { _song = value; Changed(); } }
     public bool IsPlaying { get => _playing; set { _playing = value; Changed(); } }
     public bool IsShuffle { get => _shuffle; set { _shuffle = value; Changed(); } }

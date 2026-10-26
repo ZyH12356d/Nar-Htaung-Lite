@@ -17,6 +17,12 @@ This development-only host compiles the app's actual Razor screens and styleshee
 It uses local artwork and fixture services; it never downloads music or contacts YouTube.
 Nothing in this project is packaged in the Android app.
 
+`/preview/local-music` exercises the explicit Sync device music action, success and denied
+access notices, and the Music/Podcasts folder groups. The fixture has no native permission
+prompt or real storage access. Repeat Sync to check deduplication, open the Music group,
+add an existing app song, and verify the explanatory folder text and local-file deletion
+notice. All music combines fixture downloads with synced songs.
+
 The Downloads fixtures include active, queued, paused, completed, failed, and cancelled cards.
 Check per-track and whole-queue pause/resume/cancel, the Paused filter, and Clear finished.
 These controls simulate queue state; production transfer and notification behavior is covered

@@ -13,6 +13,7 @@
                 </div>
             </div>
             <div class="now-playing-copy"><p class="eyebrow">@(Player.IsPlaying ? "LET IT PLAY" : "TAKE YOUR TIME")</p><h1>@song.Title</h1><p>@song.Author</p></div>
+            @if (!string.IsNullOrEmpty(Player.PlaybackError)) { <p class="notice notice-error" role="alert">@Player.PlaybackError</p> }
             <ProgressBar Active="@(!_lyricsExpanded)" />
             <div class="playback-controls">
                 <button class="icon-button mode-button @(Player.IsShuffle ? "active" : "")" @onclick="() => Player.IsShuffle = !Player.IsShuffle" aria-label="Shuffle" aria-pressed="@Player.IsShuffle"><AppIcon Name="shuffle" Size="22" /><i></i></button>
@@ -21,7 +22,7 @@
                 <button class="icon-button skip-button" @onclick="Player.PlayNext" aria-label="Next track"><AppIcon Name="next" Size="28" /></button>
                 <button class="icon-button mode-button @(Player.IsRepeat ? "active" : "")" @onclick="() => Player.IsRepeat = !Player.IsRepeat" aria-label="Repeat track" aria-pressed="@Player.IsRepeat"><AppIcon Name="repeat" Size="22" /><i></i></button>
             </div>
-            <div class="player-footnote"><AppIcon Name="offline" Size="15" /><span>Saved on this device</span><span class="footnote-dot">·</span><span>@System.IO.Path.GetExtension(song.FilePath).TrimStart('.').ToUpperInvariant()</span></div>
+            <div class="player-footnote"><AppIcon Name="offline" Size="15" /><span>Saved on this device</span><span class="footnote-dot">·</span><span>@(song.IsLocal ? "Device audio" : System.IO.Path.GetExtension(song.FilePath).TrimStart('.').ToUpperInvariant())</span></div>
             </div>
             <LyricsBoundary @key="MusicPlayer.Services.LyricsCache.SongKey(song)" @ref="_lyricsBoundary" OnFailure="() => _lyricsExpanded = false">
                 <ChildContent><LyricsPanel Song="song" @bind-Expanded="_lyricsExpanded" /></ChildContent>
