@@ -143,6 +143,7 @@ public class DownloadService
     public event Action? DownloadsChanged;
     public int ActiveDownloadCount => Downloads.Count(d => d.IsPending);
     public string NotificationWarning => string.Empty;
+    public void RefreshPreview() => DownloadsChanged?.Invoke();
     public DownloadService()
     {
         var songs = Fixtures.Songs();
@@ -157,7 +158,7 @@ public class DownloadService
     public void ResumeAll() { foreach (var item in Downloads.Where(d => d.CanResume).ToArray()) Resume(item); }
     public void CancelAll() { foreach (var item in Downloads.Where(d => d.CanCancel).ToArray()) Cancel(item); }
     public void Retry(DownloadItem item) { item.Status = DownloadStatus.Waiting; item.ErrorMessage = ""; DownloadsChanged?.Invoke(); }
-    public void Enqueue(VideoSearchResult video, IEnumerable<string>? collectionIds = null) { Downloads.Insert(0, new DownloadItem { VideoId = video.Id.Value, Title = video.Title, Author = video.Author.ChannelTitle, CollectionIds = collectionIds?.ToArray() ?? Array.Empty<string>(), Status = DownloadStatus.Waiting }); DownloadsChanged?.Invoke(); }
+    public Task<int> EnqueueAsync(IVideo video, IEnumerable<string>? collectionIds = null) => EnqueueManyAsync(new[] { video }, collectionIds);
     public Task<int> EnqueueManyAsync(IEnumerable<IVideo> videos, IEnumerable<string>? collectionIds = null)
     {
         var added = 0;

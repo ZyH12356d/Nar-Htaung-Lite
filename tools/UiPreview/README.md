@@ -22,6 +22,12 @@ Check per-track and whole-queue pause/resume/cancel, the Paused filter, and Clea
 These controls simulate queue state; production transfer and notification behavior is covered
 by the offline tests and the Android device checklist.
 
+The `/preview/downloads/1000` route runs progress updates at 20 Hz with 1000 queued requests.
+Check that only a viewport-sized window of download rows exists in the DOM, scrolling reaches
+Track 1000 without jumps, and Complete current download moves Track 0001 to Saved while
+Track 0002 takes the top position. Queue order is oldest first with the current transfer ahead
+of waiting/paused entries. Check filters, pause/resume/cancel, both themes and 320/390 px widths.
+
 From the repository root:
 
 ~~~powershell

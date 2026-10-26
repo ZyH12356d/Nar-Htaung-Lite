@@ -52,18 +52,8 @@ namespace MusicPlayer.Services
             _startupCleanup = RemoveOrphanedPartialsAsync();
         }
 
-        public void Enqueue(IVideo video, IEnumerable<string>? collectionIds = null)
-        {
-            var destinations = collectionIds?.Distinct().ToArray() ?? Array.Empty<string>();
-            // Queue ownership stays on the UI thread; downloads run on a worker.
-            MainThread.BeginInvokeOnMainThread(() =>
-            {
-                EnqueueCore(video, destinations);
-                _ = PrepareNotificationsAsync();
-                NotifyChanged();
-                _ = ProcessQueueAsync();
-            });
-        }
+        public Task<int> EnqueueAsync(IVideo video, IEnumerable<string>? collectionIds = null) =>
+            EnqueueManyAsync(new[] { video }, collectionIds);
 
         public async Task<int> EnqueueManyAsync(IEnumerable<IVideo> videos, IEnumerable<string>? collectionIds = null)
         {
@@ -81,7 +71,7 @@ namespace MusicPlayer.Services
                     if (saved.TryGetValue(video.Id.Value, out var song)) savedPaths.Add(song.FilePath);
                     else if (EnqueueCore(video, destinations)) added++;
                 }
-                _ = PrepareNotificationsAsync();
+                if (added > 0) _ = PrepareNotificationsAsync();
                 NotifyChanged();
             });
             try
@@ -168,6 +158,22 @@ namespace MusicPlayer.Services
             var stage = "Preparing download";
             try
             {
+                // Recheck after waiting in the queue, including retries of older failed/cancelled items.
+                // The catalog is loaded from SQLite before any audio source is opened.
+                await _libraryService.LoadLibraryAsync();
+                var saved = await MainThread.InvokeOnMainThreadAsync(() =>
+                    _libraryService.Songs.FirstOrDefault(s => s.VideoId == item.VideoId));
+                if (saved is not null)
+                {
+                    await MainThread.InvokeOnMainThreadAsync(async () =>
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        item.Status = DownloadStatus.Saving;
+                        await CompleteItemAsync(item, saved);
+                    });
+                    return;
+                }
+                cancellationToken.ThrowIfCancellationRequested();
                 Directory.CreateDirectory(Path.GetDirectoryName(run.Transfer.Path)!);
                 // Keep the complete title in tags/UI, with a short ASCII storage name regardless of language.
                 var filePath = AudioFilePaths.CreateDownloadPath(_downloadRoot, item.VideoId);
@@ -182,18 +188,15 @@ namespace MusicPlayer.Services
                         item.Status = DownloadStatus.Processing;
                         item.ErrorMessage = string.Empty;
                     });
-                    // Post in transfer order; Progress<T> on a worker can reorder ThreadPool callbacks.
+                    // Coalesce before dispatch so fast transfers cannot flood the UI thread.
                     var progress = new DownloadProgress(p =>
                     {
-                        MainThread.BeginInvokeOnMainThread(() =>
+                        // Ignore late callbacks after retrying or starting tagging.
+                        if (ReferenceEquals(_activeRun, run) && !cancellationToken.IsCancellationRequested &&
+                            currentAttempt == transferAttempt && item.Status == DownloadStatus.Downloading)
                         {
-                            // Ignore late callbacks after retrying or starting tagging.
-                            if (ReferenceEquals(_activeRun, run) && !cancellationToken.IsCancellationRequested &&
-                                currentAttempt == transferAttempt && item.Status == DownloadStatus.Downloading)
-                            {
-                                item.Progress = Math.Round(Math.Clamp(p, 0, 1) * 100, 1);
-                            }
-                        });
+                            item.Progress = Math.Round(p * 100, 1);
+                        }
                     });
 
                     // Resolve inside each attempt, so a retry gets fresh stream URLs.
@@ -253,24 +256,7 @@ namespace MusicPlayer.Services
                 await MainThread.InvokeOnMainThreadAsync(async () =>
                 {
                     await _libraryService.AddSongAsync(song);
-                    item.ErrorMessage = string.Empty;
-                    try
-                    {
-                        // Another import can add destinations while a collection write is in progress.
-                        var applied = new HashSet<string>();
-                        while (item.CollectionIds.Where(id => !applied.Contains(id)).ToArray() is { Length: > 0 } pending)
-                        {
-                            await _libraryService.AddSongToCollectionsAsync(song, pending);
-                            applied.UnionWith(pending);
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        item.ErrorMessage = "Saved to All downloads, but the selected collection could not be updated.";
-                        _logger.LogWarning(ex, "Could not add {VideoId} to its selected collections.", item.VideoId);
-                    }
-                    item.Progress = 100;
-                    item.Status = DownloadStatus.Completed;
+                    await CompleteItemAsync(item, song);
                 });
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
@@ -298,6 +284,29 @@ namespace MusicPlayer.Services
             {
                 await MainThread.InvokeOnMainThreadAsync(NotifyChanged);
             }
+        }
+
+        // Called on the UI thread for both newly downloaded audio and a reused local song.
+        private async Task CompleteItemAsync(DownloadItem item, Song song)
+        {
+            item.ErrorMessage = string.Empty;
+            try
+            {
+                // Another import can add destinations while a collection write is in progress.
+                var applied = new HashSet<string>();
+                while (item.CollectionIds.Where(id => !applied.Contains(id)).ToArray() is { Length: > 0 } pending)
+                {
+                    await _libraryService.AddSongToCollectionsAsync(song, pending);
+                    applied.UnionWith(pending);
+                }
+            }
+            catch (Exception ex)
+            {
+                item.ErrorMessage = "Saved to All downloads, but the selected collection could not be updated.";
+                _logger.LogWarning(ex, "Could not add {VideoId} to its selected collections.", item.VideoId);
+            }
+            item.Progress = 100;
+            item.Status = DownloadStatus.Completed;
         }
 
         private async Task<DownloadSource> OpenSourceAsync(string videoId, CancellationToken cancellationToken)
@@ -423,11 +432,6 @@ namespace MusicPlayer.Services
         {
             public bool DiscardPartial { get; set; }
         }
-        private sealed class DownloadProgress(Action<double> report) : IProgress<double>
-        {
-            public void Report(double value) => report(value);
-        }
-
         public void ClearHistory()
         {
             MainThread.BeginInvokeOnMainThread(() =>

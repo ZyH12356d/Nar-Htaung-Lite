@@ -66,7 +66,7 @@
             {
                 var download = DownloadService.Downloads.FirstOrDefault(d => d.VideoId == video.Id.Value);
                 var active = download?.IsPending == true;
-                var complete = download?.Status == Models.DownloadStatus.Completed;
+                var complete = Library.Songs.Any(s => s.VideoId == video.Id.Value);
                 <article class="search-result" @key="video.Id.Value">
                     <div class="search-result-art"><TrackArtwork Source="@video.Thumbnails.OrderByDescending(t => t.Resolution.Width).FirstOrDefault()?.Url" Title="@video.Title" />@if (video.Duration is { } duration) { <span class="duration-pill">@((int)duration.TotalMinutes):@duration.Seconds.ToString("D2")</span> }</div>
                     <div class="result-copy"><h2>@video.Title</h2><p>@video.Author.ChannelTitle</p>@if (active) { <span class="small-label accent-text">In your download queue</span> } else if (complete) { <span class="small-label accent-text">Saved to your library</span> }</div>

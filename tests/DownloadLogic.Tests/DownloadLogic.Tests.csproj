@@ -20,6 +20,8 @@
     <Compile Include="../../MusicPlayer/Services/YoutubeAudioHttpHandler.cs" Link="YoutubeAudioHttpHandler.cs" />
     <Compile Include="../../MusicPlayer/Services/AudioFileMetadata.cs" Link="AudioFileMetadata.cs" />
     <Compile Include="../../MusicPlayer/Models/DownloadItem.cs" Link="DownloadItem.cs" />
+    <Compile Include="../../MusicPlayer/Models/DownloadListSnapshot.cs" Link="DownloadListSnapshot.cs" />
+    <Compile Include="../../MusicPlayer/Services/DownloadProgress.cs" Link="DownloadProgress.cs" />
     <Compile Include="../../MusicPlayer/Models/Song.cs" Link="Song.cs" />
     <Compile Include="../../MusicPlayer/Models/Lyrics.cs" Link="Lyrics.cs" />
     <Compile Include="../../MusicPlayer/Services/Lyrics*.cs" Link="%(Filename)%(Extension)" />

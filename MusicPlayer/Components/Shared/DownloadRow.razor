@@ -1,0 +1,60 @@
+@using MusicPlayer.Models
+@using System.ComponentModel
+@inject MusicPlayer.Services.DownloadService DownloadService
+@implements IDisposable
+
+<div class="download-row @(Compact ? "is-compact" : "")" data-download-id="@Item.Id">
+    <article class="download-card">
+        <div class="download-card-top">
+            <TrackArtwork Source="@Item.ThumbnailUrl" Title="@Item.Title" Class="download-cover" />
+            <div class="download-copy"><h2 title="@Item.Title">@Item.Title</h2><p>@Item.Author</p><span class="status-label status-@Item.Status.ToString().ToLowerInvariant()"><AppIcon Name="@StatusIcon(Item.Status)" Size="14" />@StatusText(Item.Status)</span></div>
+            @if (Item.Status is DownloadStatus.Failed or DownloadStatus.Cancelled)
+            {
+                <button class="icon-button" @onclick="() => DownloadService.Retry(Item)" aria-label="Retry @Item.Title"><AppIcon Name="retry" Size="20" /></button>
+            }
+        </div>
+        @if (Item.IsPending)
+        {
+            <div class="download-progress-row"><div class="download-progress @(Item.Status is DownloadStatus.Processing or DownloadStatus.Saving ? "indeterminate" : "")" role="progressbar" aria-label="Download progress for @Item.Title" aria-valuemin="0" aria-valuemax="100" aria-valuenow="@((int)Item.Progress)"><span style="width: @CssPercent(Item.Progress)%"></span></div><span>@(Item.Status is DownloadStatus.Downloading or DownloadStatus.Paused ? $"{Item.Progress:0}%" : Item.Status == DownloadStatus.Waiting ? "Queued" : Item.Status == DownloadStatus.Saving ? "Saving" : "Preparing")</span></div>
+        }
+        @if (Item.CanCancel)
+        {
+            <div class="download-actions">
+                @if (Item.CanResume) { <button class="button button-secondary small-button" @onclick="() => DownloadService.Resume(Item)" aria-label="Resume download of @Item.Title"><AppIcon Name="play" Size="16" />Resume</button> }
+                else { <button class="button button-secondary small-button" @onclick="() => DownloadService.Pause(Item)" aria-label="Pause download of @Item.Title"><AppIcon Name="pause" Size="16" />Pause</button> }
+                <button class="button button-secondary small-button" @onclick="() => DownloadService.Cancel(Item)" aria-label="Cancel download of @Item.Title"><AppIcon Name="close" Size="16" />Cancel</button>
+            </div>
+        }
+        @if (!string.IsNullOrWhiteSpace(Item.ErrorMessage))
+        {
+            <button class="download-message @(Item.Status == DownloadStatus.Failed ? "is-error" : "")" @onclick="() => _showMessage = true" aria-label="Show download details for @Item.Title">@Item.ErrorMessage</button>
+        }
+    </article>
+</div>
+@if (_showMessage)
+{
+    <AppDialog Title="Download details" OnClose="() => _showMessage = false"><p class="download-details">@Item.ErrorMessage</p><button class="button button-secondary" @onclick="() => _showMessage = false">Close</button></AppDialog>
+}
+
+@code {
+    [Parameter, EditorRequired] public DownloadItem Item { get; set; } = default!;
+    [Parameter] public bool Compact { get; set; }
+    private DownloadItem? _subscribed;
+    private bool _disposed, _showMessage;
+    protected override void OnParametersSet()
+    {
+        if (ReferenceEquals(_subscribed, Item)) return;
+        if (_subscribed is not null) _subscribed.PropertyChanged -= ItemChanged;
+        _subscribed = Item;
+        _subscribed.PropertyChanged += ItemChanged;
+        _showMessage = false;
+    }
+    private void ItemChanged(object? sender, PropertyChangedEventArgs args)
+    {
+        if (!_disposed) _ = InvokeAsync(() => { if (!_disposed) StateHasChanged(); });
+    }
+    private static string StatusIcon(DownloadStatus status) => status switch { DownloadStatus.Completed => "check", DownloadStatus.Failed => "alert", DownloadStatus.Waiting => "queue", DownloadStatus.Paused => "pause", DownloadStatus.Cancelled => "close", _ => "download" };
+    private static string StatusText(DownloadStatus status) => status switch { DownloadStatus.Completed => "Saved offline", DownloadStatus.Failed => "Needs attention", DownloadStatus.Waiting => "Waiting", DownloadStatus.Processing => "Preparing audio", DownloadStatus.Saving => "Saving audio", DownloadStatus.Paused => "Paused · Ready to resume", DownloadStatus.Cancelled => "Cancelled", _ => "Downloading" };
+    private static string CssPercent(double value) => Math.Clamp(value, 0, 100).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+    public void Dispose() { _disposed = true; if (_subscribed is not null) _subscribed.PropertyChanged -= ItemChanged; }
+}

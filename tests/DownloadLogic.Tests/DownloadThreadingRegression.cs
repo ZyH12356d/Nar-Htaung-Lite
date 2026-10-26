@@ -39,11 +39,11 @@ internal static class DownloadThreadingRegression
         var author = new Author("UC_x5XG1OV2P6uZZ5FSM9Ttw", "Test author");
         var first = new VideoSearchResult("jNQXAC9IVRw", "First", author, null, Array.Empty<Thumbnail>());
         var second = new VideoSearchResult("aqz-KE-bpKQ", "Second", author, null, Array.Empty<Thumbnail>());
-        await MainThread.InvokeOnMainThreadAsync(() =>
+        await MainThread.InvokeOnMainThreadAsync(async () =>
         {
-            service.Enqueue(first, new[] { "night" });
-            service.Enqueue(first); // Repeated clicks must not start a second copy.
-            service.Enqueue(second);
+            await service.EnqueueAsync(first, new[] { "night" });
+            await service.EnqueueAsync(first); // Repeated clicks must not start a second copy.
+            await service.EnqueueAsync(second);
         });
 
         try

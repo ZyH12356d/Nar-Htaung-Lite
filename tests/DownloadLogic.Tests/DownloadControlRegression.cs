@@ -14,6 +14,86 @@ internal static class DownloadControlRegression
     private const string First = "jNQXAC9IVRw", Second = "aqz-KE-bpKQ", Third = "dQw4w9WgXcQ";
     private static byte[] Audio => File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures/audio-source.m4a"));
 
+    public static async Task SavedVideoReuseAsync()
+    {
+        var bytes = Audio;
+        var opened = new ConcurrentQueue<string>();
+        await using var test = new ControlCase((id, token) =>
+        {
+            opened.Enqueue(id);
+            return Task.FromResult(new DownloadSource(new MemoryStream(bytes), bytes.Length, id));
+        });
+        Check(await test.Service.EnqueueAsync(Video(First)) == 1, "A new video was not queued.");
+        await test.WaitSettledAsync();
+        var original = test.Library.Songs.Single();
+        var originalBytes = await File.ReadAllBytesAsync(original.FilePath);
+        var collection = await test.Library.CreateCollectionAsync("Reused songs", Array.Empty<string>());
+        var renamed = new VideoSearchResult(First, "A changed title", Video(First).Author, null, Array.Empty<Thumbnail>());
+        var added = await Task.WhenAll(Enumerable.Range(0, 5)
+            .Select(_ => test.Service.EnqueueAsync(renamed, new[] { collection.Id })));
+        Check(added.All(count => count == 0) && test.Service.Downloads.Count == 1 && opened.Count == 1 &&
+            test.Library.Songs.Single().Id == original.Id && test.Library.GetCollectionSongs(collection.Id).Single().Id == original.Id,
+            "Repeated individual requests created work or failed to reuse the existing collection member.");
+
+        await MainThread.InvokeOnMainThreadAsync(test.Service.ClearHistory);
+        using var http = new HttpClient(new NotFoundHandler());
+        using var youtube = new YoutubeClient(http);
+        var covers = new CoverArtService(http, NullLogger<CoverArtService>.Instance);
+        var restored = new LibraryService(covers);
+        var service = new DownloadService(youtube, restored, NullLogger<DownloadService>.Instance, covers,
+            new RecordingNotifications(), (_, _) => throw new Exception("Saved audio must not open a source."));
+        Check(restored.Songs.Count == 0, "The restart test did not begin with an unloaded library.");
+        Check(await service.EnqueueAsync(renamed, new[] { collection.Id }) == 0 && service.Downloads.Count == 0 &&
+            restored.Songs.Single().Id == original.Id, "Individual download did not check persisted SQLite IDs after restart.");
+        Check(await service.EnqueueManyAsync(new[] { renamed, renamed }, new[] { collection.Id }) == 0,
+            "A playlist re-downloaded a persisted video ID.");
+        await restored.RefreshArtworkAsync();
+
+        // Titles do not identify a song: two new video IDs with the same title must both download.
+        var second = new VideoSearchResult(Second, original.Title, renamed.Author, null, Array.Empty<Thumbnail>());
+        var third = new VideoSearchResult(Third, original.Title, renamed.Author, null, Array.Empty<Thumbnail>());
+        var queued = await test.Service.EnqueueManyAsync(new[] { renamed, second, second, third, renamed }, new[] { collection.Id });
+        await test.WaitSettledAsync();
+        Check(queued == 2 && opened.SequenceEqual(new[] { First, Second, Third }) && test.Library.Songs.Count == 3 &&
+            test.Library.GetCollectionSongs(collection.Id).Count() == 3,
+            "A mixed playlist duplicated a saved/repeated video or skipped a different ID with the same title.");
+        Check(await test.Service.EnqueueManyAsync(new[] { renamed, second, third }) == 0,
+            "Repeating a completed playlist queued duplicate audio.");
+        var catalog = await new LibraryDatabase(test.Root).LoadAsync();
+        var unchangedBytes = await File.ReadAllBytesAsync(original.FilePath);
+        Check(catalog.Songs.Count == 3 && catalog.Songs.Select(s => s.VideoId).Distinct().Count() == 3 &&
+            Directory.EnumerateFiles(test.Root, "*.m4a").Count() == 3 &&
+            originalBytes.SequenceEqual(unchangedBytes),
+            "Reusing video IDs created duplicate SQLite rows/files or changed existing audio.");
+    }
+
+    public static async Task RetrySavedVideoAsync()
+    {
+        var bytes = Audio;
+        var attempts = 0;
+        await using var test = new ControlCase((id, token) => ++attempts == 1
+            ? throw new InvalidOperationException("Simulated unavailable video")
+            : Task.FromResult(new DownloadSource(new MemoryStream(bytes), bytes.Length, id)));
+        await test.Service.EnqueueAsync(Video(First));
+        await test.WaitSettledAsync();
+        var failed = test.Service.Downloads.Single();
+        Check(failed.Status == DownloadStatus.Failed, "The stale retry test did not start with a failed download.");
+        await test.Service.EnqueueAsync(Video(First));
+        await test.WaitSettledAsync();
+        var saved = test.Library.Songs.Single();
+        var collection = await test.Library.CreateCollectionAsync("Retry destination", Array.Empty<string>());
+        await MainThread.InvokeOnMainThreadAsync(() =>
+        {
+            failed.CollectionIds = new[] { collection.Id };
+            test.Service.Retry(failed);
+        });
+        await test.WaitSettledAsync();
+        Check(failed.Status == DownloadStatus.Completed && failed.Progress == 100 && attempts == 2 &&
+            test.Library.Songs.Single().Id == saved.Id && Directory.EnumerateFiles(test.Root, "*.m4a").Count() == 1 &&
+            test.Library.GetCollectionSongs(collection.Id).Single().Id == saved.Id,
+            "Retrying an old failure downloaded a second file or lost its collection destination.");
+    }
+
     public static async Task LongTitlesAsync()
     {
         var bytes = Audio;
@@ -21,10 +101,10 @@ internal static class DownloadControlRegression
         await using var test = new ControlCase((id, token) => Task.FromResult(
             new DownloadSource(new MemoryStream(bytes), bytes.Length, id)));
         var collection = await test.Library.CreateCollectionAsync("Long titles", Array.Empty<string>());
-        await MainThread.InvokeOnMainThreadAsync(() =>
+        await MainThread.InvokeOnMainThreadAsync(async () =>
         {
             foreach (var id in new[] { First, Second, Third })
-                test.Service.Enqueue(new VideoSearchResult(id, title,
+                await test.Service.EnqueueAsync(new VideoSearchResult(id, title,
                     new Author("UC_x5XG1OV2P6uZZ5FSM9Ttw", "Artist"), null, Array.Empty<Thumbnail>()), new[] { collection.Id });
         });
         await test.WaitSettledAsync();
@@ -65,16 +145,16 @@ internal static class DownloadControlRegression
         });
         var night = await test.Library.CreateCollectionAsync("Night", Array.Empty<string>());
         var morning = await test.Library.CreateCollectionAsync("Morning", Array.Empty<string>());
-        await MainThread.InvokeOnMainThreadAsync(() => test.Service.Enqueue(Video(First), new[] { night.Id }));
+        await MainThread.InvokeOnMainThreadAsync(async () => { await test.Service.EnqueueAsync(Video(First), new[] { night.Id }); });
         await gate.Blocked.Task.WaitAsync(TimeSpan.FromSeconds(5));
         var item = test.Service.Downloads.Single();
         await EventuallyAsync(() => item.Progress > 0);
         await test.Service.HandleNotificationActionAsync(DownloadActions.Pause, item.Id);
         await gate.Stopped.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        await MainThread.InvokeOnMainThreadAsync(() =>
+        await MainThread.InvokeOnMainThreadAsync(async () =>
         {
             test.Service.ClearHistory();
-            test.Service.Enqueue(Video(First), new[] { morning.Id });
+            await test.Service.EnqueueAsync(Video(First), new[] { morning.Id });
             Check(item.Status == DownloadStatus.Paused && item.Progress > 0 && test.Service.Downloads.Count == 1,
                 "Pausing, clearing finished, or reimporting lost the partial transfer or duplicated it.");
             Check(test.Notifications.States.Last() is { Status: DownloadStatus.Paused, IsRunning: false },
@@ -105,11 +185,11 @@ internal static class DownloadControlRegression
             Stream input = ++attempts == 1 ? gate : new SeekingStream(bytes, opens.Enqueue);
             return Task.FromResult(new DownloadSource(input, bytes.Length, id));
         });
-        await MainThread.InvokeOnMainThreadAsync(() =>
+        await MainThread.InvokeOnMainThreadAsync(async () =>
         {
-            test.Service.Enqueue(Video(First));
-            test.Service.Enqueue(Video(Second));
-            test.Service.Enqueue(Video(Third));
+            await test.Service.EnqueueAsync(Video(First));
+            await test.Service.EnqueueAsync(Video(Second));
+            await test.Service.EnqueueAsync(Video(Third));
         });
         await gate.Blocked.Task.WaitAsync(TimeSpan.FromSeconds(5));
         var first = test.Service.Downloads.Single(d => d.VideoId == First);
@@ -139,11 +219,11 @@ internal static class DownloadControlRegression
             opened.Enqueue(id);
             return Task.FromResult(new DownloadSource(opened.Count == 1 ? gate : new MemoryStream(bytes), bytes.Length, id));
         });
-        await MainThread.InvokeOnMainThreadAsync(() =>
+        await MainThread.InvokeOnMainThreadAsync(async () =>
         {
-            test.Service.Enqueue(Video(First));
-            test.Service.Enqueue(Video(Second));
-            test.Service.Enqueue(Video(Third));
+            await test.Service.EnqueueAsync(Video(First));
+            await test.Service.EnqueueAsync(Video(Second));
+            await test.Service.EnqueueAsync(Video(Third));
         });
         await gate.Blocked.Task.WaitAsync(TimeSpan.FromSeconds(5));
         await MainThread.InvokeOnMainThreadAsync(() =>
@@ -176,7 +256,7 @@ internal static class DownloadControlRegression
             throw new Exception("Unreachable");
         }))
         {
-            await MainThread.InvokeOnMainThreadAsync(() => test.Service.Enqueue(Video(First)));
+            await MainThread.InvokeOnMainThreadAsync(async () => { await test.Service.EnqueueAsync(Video(First)); });
             await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
             await test.Service.HandleNotificationActionAsync(DownloadActions.Cancel, test.Service.Downloads.Single().Id);
             await test.WaitSettledAsync();
@@ -190,7 +270,7 @@ internal static class DownloadControlRegression
             throw new HttpRequestException("Offline");
         }))
         {
-            await MainThread.InvokeOnMainThreadAsync(() => test.Service.Enqueue(Video(First)));
+            await MainThread.InvokeOnMainThreadAsync(async () => { await test.Service.EnqueueAsync(Video(First)); });
             await EventuallyAsync(() => test.Service.Downloads.Single().ErrorMessage.Contains("Retrying"));
             var watch = Stopwatch.StartNew();
             await MainThread.InvokeOnMainThreadAsync(() => test.Service.CancelAll());
@@ -228,7 +308,7 @@ internal static class DownloadControlRegression
         var notifications = new RecordingNotifications { Permission = false };
         await using var test = new ControlCase((id, token) => Task.FromResult(new DownloadSource(
             ++count == 1 ? gate : new MemoryStream(bytes), bytes.Length, id)), notifications);
-        await MainThread.InvokeOnMainThreadAsync(() => test.Service.Enqueue(Video(First)));
+        await MainThread.InvokeOnMainThreadAsync(async () => { await test.Service.EnqueueAsync(Video(First)); });
         await gate.Blocked.Task.WaitAsync(TimeSpan.FromSeconds(5));
         var item = test.Service.Downloads.Single();
         await EventuallyAsync(() => item.Progress > 0);
@@ -273,7 +353,7 @@ internal static class DownloadControlRegression
             File.WriteAllText(orphan, "Abandoned bytes from a previous session");
             File.WriteAllText(unrelated, "Preserve unrelated files");
         });
-        await MainThread.InvokeOnMainThreadAsync(() => test.Service.Enqueue(Video(First)));
+        await MainThread.InvokeOnMainThreadAsync(async () => { await test.Service.EnqueueAsync(Video(First)); });
         await handler.Gate.Blocked.Task.WaitAsync(TimeSpan.FromSeconds(5));
         Check(!File.Exists(orphan) && File.Exists(unrelated), "Startup cleanup deleted unrelated files or retained an abandoned partial.");
         File.Delete(unrelated);

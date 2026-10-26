@@ -150,17 +150,25 @@ public partial class Search : IAsyncDisposable
     private async Task DownloadAudio(VideoSearchResult video)
     {
         await Library.LoadLibraryAsync();
-        if (!Library.Collections.Any()) { DownloadService.Enqueue(video); return; }
+        if (!Library.Collections.Any()) { await QueueDownloadAsync(video, Array.Empty<string>()); return; }
         _downloadCollections.Clear();
         _pendingDownload = video;
     }
     private void ToggleDestination(string id) { if (!_downloadCollections.Add(id)) _downloadCollections.Remove(id); }
     private void CancelDownload() => _pendingDownload = null;
-    private void ConfirmDownload()
+    private async Task ConfirmDownload()
     {
         if (_pendingDownload is null) return;
-        DownloadService.Enqueue(_pendingDownload, _downloadCollections.ToArray());
+        var video = _pendingDownload;
+        var destinations = _downloadCollections.ToArray();
         _pendingDownload = null;
+        await QueueDownloadAsync(video, destinations);
+    }
+    private async Task QueueDownloadAsync(VideoSearchResult video, string[] destinations)
+    {
+        _error = string.Empty;
+        try { await DownloadService.EnqueueAsync(video, destinations); }
+        catch (Exception ex) { _error = $"The download couldn’t be added. {ex.Message}"; }
     }
     public async ValueTask DisposeAsync()
     {

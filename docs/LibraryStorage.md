@@ -17,6 +17,14 @@ membership does not copy audio. VideoId is indexed and stored separately from lo
 Older downloads recover IDs from the existing `title-videoId-guid` filename when possible.
 Unknown source IDs remain empty rather than being guessed.
 
+Individual downloads and playlist imports load this catalog before queueing and reuse a saved
+song with the same video ID, including after an app restart or clearing download history.
+Selected collections reference the existing song without copying its audio. Repeated playlist
+entries and active or paused downloads merge into one pending download. The queue checks
+the catalog again before opening an audio source, so retrying an older failed or cancelled
+entry also reuses any song saved since that attempt. Matching titles with different video IDs
+remain separate songs. This does not remove duplicate files from earlier app versions.
+
 New audio uses a short ASCII `audio-videoId-guid.m4a` filename independent of the title's
 length or language. Complete titles remain in SQLite and the embedded audio tags. Keeping
 the source ID in the short filename still supports recovery when rebuilding a library.

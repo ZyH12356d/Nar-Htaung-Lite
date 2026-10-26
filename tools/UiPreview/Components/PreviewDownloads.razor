@@ -1,0 +1,49 @@
+@page "/preview/downloads/{Count:int}"
+@using MusicPlayer.Models
+@inject MusicPlayer.Services.DownloadService Downloads
+@implements IAsyncDisposable
+
+<div class="page"><p class="eyebrow">DOWNLOAD SCROLL FIXTURE · @Count REQUESTS</p><button class="button button-secondary" @onclick="CompleteCurrent">Complete current download</button></div>
+<MusicPlayer.Components.Pages.Downloads />
+
+@code {
+    [Parameter] public int Count { get; set; }
+    private readonly CancellationTokenSource _lifetime = new();
+    private Task? _clock;
+    protected override void OnInitialized()
+    {
+        Downloads.Downloads.Clear();
+        var artwork = MusicPlayer.Services.Fixtures.Songs()[0].ArtworkSource;
+        for (var i = 1; i <= Math.Clamp(Count, 1, 10000); i++)
+            Downloads.Downloads.Insert(0, new DownloadItem { Title = $"Track {i:0000} · မြန်မာသီချင်း · Long playlist title for scrolling", Author = "Preview artist", ThumbnailUrl = artwork, Status = i == 1 ? DownloadStatus.Downloading : DownloadStatus.Waiting, Progress = i == 1 ? 25 : 0 });
+        _clock = TickAsync();
+    }
+    private async Task TickAsync()
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(50));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(_lifetime.Token))
+                await InvokeAsync(() =>
+                {
+                    var current = Downloads.Downloads.LastOrDefault(d => d.Status == DownloadStatus.Downloading);
+                    if (current is not null) current.Progress = (current.Progress + .1) % 100;
+                });
+        }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
+    }
+    private void CompleteCurrent()
+    {
+        var current = Downloads.Downloads.LastOrDefault(d => d.Status == DownloadStatus.Downloading);
+        if (current is not null) { current.Progress = 100; current.Status = DownloadStatus.Completed; }
+        var next = Downloads.Downloads.LastOrDefault(d => d.Status == DownloadStatus.Waiting);
+        if (next is not null) next.Status = DownloadStatus.Downloading;
+        Downloads.RefreshPreview();
+    }
+    public async ValueTask DisposeAsync()
+    {
+        _lifetime.Cancel();
+        if (_clock is not null) await _clock;
+        _lifetime.Dispose();
+    }
+}
