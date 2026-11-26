@@ -1,0 +1,32 @@
+@inject IJSRuntime JS
+
+<div class="sharing-code">
+    <code>@Code</code>
+    <button class="button button-secondary small-button" @onclick="Copy"><AppIcon Name="copy" Size="16" />Copy code</button>
+</div>
+@if (_status.Length > 0)
+{
+    <p class="muted" role="status">@_status</p>
+}
+
+@code {
+    [Parameter, EditorRequired] public string Code { get; set; } = "";
+    private string _status = "";
+
+    private async Task Copy()
+    {
+        try
+        {
+#if ANDROID || IOS || MACCATALYST || WINDOWS
+            await Microsoft.Maui.ApplicationModel.DataTransfer.Clipboard.Default.SetTextAsync(Code);
+#else
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", Code);
+#endif
+            _status = "Code copied.";
+        }
+        catch (Exception)
+        {
+            _status = "Couldn’t copy automatically. Select the code to copy it.";
+        }
+    }
+}

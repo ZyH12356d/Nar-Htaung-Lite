@@ -17,6 +17,30 @@ This development-only host compiles the app's actual Razor screens and styleshee
 It uses local artwork and fixture services; it never downloads music or contacts YouTube.
 Nothing in this project is packaged in the Android app.
 
+Collection sharing is a UI prototype in the actual app screens. In the Collection tab,
+press and hold a collection or tap its three-dot button to open Share collection and
+Delete collection. An ordinary tap still opens the collection, and swiping scrolls the
+list. The share dialog uses the selected collection. The Shared tab (`/sharing`) opens
+code management. `/login` and `/register` accept sample details only. Registration checks
+matching passwords. Signing in from Share returns to the selected collection's share dialog.
+No real account is created, passwords are not retained, and all sharing state resets
+when the app session ends (or the browser preview is reloaded).
+
+Create and copy a demo code in Collection. Rename, copy, preview, and delete it in Shared.
+Only non-local songs with a video ID are included, with duplicate video IDs collapsed.
+Late night has two eligible songs; On the move also has an older song without a video ID.
+Sync device music to exercise local-only collections, or add a synced song to Late night
+to check the excluded count. Empty/local-only collections cannot create codes.
+Saving an edit refreshes the demo snapshot from its original collection when eligible songs
+are available. If the source is gone or has no eligible songs, the saved songs are kept.
+Deleting a demo code leaves local collections and audio unchanged.
+
+Paste `NHL-SAMPLE` into Search without signing in. Also test a created code in the
+same session after signing out, lower-case codes with surrounding spaces, and a
+deleted or unknown code. Each sample user sees their own management list. Check the
+guest download-preview dialog and 320/390 px widths in both themes. The preview
+simulates collection lookup and download. Worker/D1 and backend authentication are deferred.
+
 `/preview/local-music` exercises the explicit Sync device music action, success and denied
 access notices, and the Music/Podcasts folder groups. The fixture has no native permission
 prompt or real storage access. Repeat Sync to check deduplication, open the Music group,

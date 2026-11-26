@@ -1,0 +1,59 @@
+@page "/login"
+@page "/register"
+@inject MusicPlayer.Services.SharingPrototypeService Sharing
+@inject NavigationManager Navigation
+
+<PageTitle>@(Registering ? "Register" : "Sign in") · Nar Htaung Lite</PageTitle>
+<section class="page account-page">
+    <a class="text-button back-link" href="@(CollectionId is null ? "/sharing" : "/album")"><AppIcon Name="back" Size="18" />@(CollectionId is null ? "Back to Shared" : "Back to collections")</a>
+    <div class="account-card">
+        <span class="sharing-symbol"><AppIcon Name="share" Size="29" /></span>
+        <p class="eyebrow">A COLLECTION WORTH PASSING ON</p>
+        <h1>@(Registering ? "Make it yours" : "Welcome back")<span class="accent-text">.</span></h1>
+        <p class="page-description">@(Registering ? "Create an account to share collections and manage their codes." : "Sign in to create and manage your shared collections.")</p>
+        <p class="prototype-note"><AppIcon Name="info" Size="17" />UI prototype. Use sample details; no real account is created.</p>
+        <form class="account-form" @onsubmit="Continue" @onsubmit:preventDefault="true">
+            @if (Registering)
+            {
+                <div><label class="field-label" for="account-name">Display name</label><input id="account-name" class="collection-name-input" autocomplete="nickname" maxlength="60" required @bind="_name" @bind:event="oninput" /></div>
+            }
+            <div><label class="field-label" for="account-email">Email</label><input id="account-email" class="collection-name-input" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com" required @bind="_email" @bind:event="oninput" /></div>
+            <div><label class="field-label" for="account-password">Password</label><input id="account-password" class="collection-name-input" type="password" autocomplete="@(Registering ? "new-password" : "current-password")" required @bind="_password" @bind:event="oninput" /></div>
+            @if (Registering)
+            {
+                <div><label class="field-label" for="account-confirm">Confirm password</label><input id="account-confirm" class="collection-name-input" type="password" autocomplete="new-password" required @bind="_confirm" @bind:event="oninput" /></div>
+            }
+            @if (_error.Length > 0) { <p class="notice notice-error" role="alert">@_error</p> }
+            <button class="button button-primary" type="submit">@(Registering ? "Create demo account" : "Sign in to demo")<AppIcon Name="arrow" Size="18" /></button>
+        </form>
+        <p class="account-switch">@(Registering ? "Already have an account?" : "New here?") <a class="text-button" href="@SwitchPath">@(Registering ? "Sign in" : "Create account")</a></p>
+    </div>
+    <p class="account-guest-note"><AppIcon Name="headphones" Size="19" />Listening and downloading collections are always account-free.</p>
+    <a class="text-button account-guest-link" href="/">Keep listening as a guest<AppIcon Name="arrow" Size="16" /></a>
+</section>
+
+@code {
+    [SupplyParameterFromQuery(Name = "collection")] public string? CollectionId { get; set; }
+    private string _name = "", _email = "", _password = "", _confirm = "", _error = "";
+    private bool? _previousMode;
+    private bool Registering => Navigation.ToBaseRelativePath(Navigation.Uri).Split('?')[0] == "register";
+    private string Query => string.IsNullOrEmpty(CollectionId) ? "" : "?collection=" + Uri.EscapeDataString(CollectionId);
+    private string ReturnPath => string.IsNullOrEmpty(CollectionId) ? "/sharing" : "/album?share=" + Uri.EscapeDataString(CollectionId);
+    private string SwitchPath => (Registering ? "/login" : "/register") + Query;
+    protected override void OnParametersSet()
+    {
+        if (_previousMode == Registering) return;
+        _previousMode = Registering;
+        _password = _confirm = _error = "";
+    }
+    private void Continue()
+    {
+        _error = "";
+        if (string.IsNullOrWhiteSpace(_email) || string.IsNullOrWhiteSpace(_password) || (Registering && string.IsNullOrWhiteSpace(_name)))
+        { _error = "Fill in all the fields to continue."; return; }
+        if (Registering && _password != _confirm) { _error = "The passwords don’t match."; return; }
+        Sharing.SignIn(_email, Registering ? _name : null);
+        _password = _confirm = "";
+        Navigation.NavigateTo(ReturnPath);
+    }
+}

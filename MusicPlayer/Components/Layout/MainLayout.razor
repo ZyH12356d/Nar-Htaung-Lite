@@ -2,6 +2,7 @@
 @implements IDisposable
 @inject MusicPlayer.Services.PlayerService PlayerService
 @inject MusicPlayer.Services.NavigationService NavigationService
+@inject MusicPlayer.Services.SharingPrototypeService Sharing
 @inject NavigationManager NavigationManager
 @inject IJSRuntime JSRuntime
 
@@ -14,7 +15,12 @@ else
 <div class="app-layout @(PlayerService.CurrentSong is not null ? "has-player" : "")">
     <header class="app-topbar" inert="@(PlayerService.IsPlayerExpanded || IsPlayerRoute)">
         <a class="brand" href="/" aria-label="Nar Htaung Lite home"><span class="brand-mark"><img src="logo/nar-htaung.png" width="36" height="36" alt="" /></span><span>Nar Htaung<span class="brand-lite">LITE</span></span></a>
-        <button class="icon-button theme-toggle" @onclick="ToggleTheme" aria-label="@(_dark ? "Use light theme" : "Use dark theme")"><AppIcon Name="@(_dark ? "sun" : "moon")" Size="21" /></button>
+        <div class="topbar-actions">
+            <a class="icon-button topbar-account" href="@(Sharing.User is null ? "/login" : "/sharing")" aria-label="@AccountLabel" title="@AccountLabel">
+                <AppIcon Name="user" Size="19" /><span>@AccountLabel</span>
+            </a>
+            <button class="icon-button theme-toggle" @onclick="ToggleTheme" aria-label="@(_dark ? "Use light theme" : "Use dark theme")"><AppIcon Name="@(_dark ? "sun" : "moon")" Size="21" /></button>
+        </div>
     </header>
     <main class="main-content" id="main-content" inert="@PlayerService.IsPlayerExpanded">@Body</main>
     <div class="bottom-nav-container" inert="@(PlayerService.IsPlayerExpanded || IsPlayerRoute)"><NavMenu /></div>
@@ -26,6 +32,7 @@ else
     private bool _dark = true;
     private bool _starting = true;
     private string? _startupError;
+    private string AccountLabel => Sharing.User is null ? "Sign in" : "Account";
     private bool IsPlayerRoute => NavigationManager.ToBaseRelativePath(NavigationManager.Uri).Split('?')[0] == "player";
     protected override async Task OnInitializedAsync()
     {
@@ -33,6 +40,7 @@ else
         NavigationService.NavigateToHomeRequested += NavigateHome;
         NavigationService.CollapsePlayerRequested += CollapsePlayer;
         PlayerService.PropertyChanged += PlayerChanged;
+        Sharing.Changed += SharingChanged;
         NavigationService.CurrentPage = NavigationManager.ToBaseRelativePath(NavigationManager.Uri);
         try { await PlayerService.InitializeAsync(); }
         catch (Exception ex)
@@ -64,6 +72,7 @@ else
     }
     private void NavigateHome() => _ = InvokeAsync(() => NavigationManager.NavigateTo("/"));
     private void CollapsePlayer() => _ = InvokeAsync(() => { PlayerService.IsPlayerExpanded = false; });
+    private void SharingChanged() => _ = InvokeAsync(StateHasChanged);
     private void PlayerChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
         NavigationService.IsPlayerExpanded = PlayerService.IsPlayerExpanded;
@@ -75,5 +84,6 @@ else
         NavigationService.NavigateToHomeRequested -= NavigateHome;
         NavigationService.CollapsePlayerRequested -= CollapsePlayer;
         PlayerService.PropertyChanged -= PlayerChanged;
+        Sharing.Changed -= SharingChanged;
     }
 }

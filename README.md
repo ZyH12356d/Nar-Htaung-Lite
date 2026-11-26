@@ -1,5 +1,11 @@
 # MusicPlayer
 
+Press and hold a collection and choose Share collection to try the sharing prototype.
+The Shared tab manages collection codes. Recipients can paste a code into Search to
+preview a collection as guests. Shared collections include downloaded video IDs and skip
+synced device music or songs without an ID. Generated codes and demo accounts live only
+for the current session. See [UI preview](tools/UiPreview/README.md) to try the flow.
+
 On Android, tap **Sync device music** on Home or Collections to include audio already on
 the device. Permission is requested only by that action. Songs are grouped by folder name;
 these groups can also contain app downloads without copying files into those folders.

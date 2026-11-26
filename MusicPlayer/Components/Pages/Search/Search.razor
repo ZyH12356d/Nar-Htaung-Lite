@@ -2,17 +2,21 @@
 @using YoutubeExplode.Search
 <PageTitle>Search · Nar Htaung Lite</PageTitle>
 <section class="page search-page">
-    <div class="page-heading"><p class="eyebrow">A WORLD OF SOUND</p><h1>Find your next<br /><span class="accent-text">favorite.</span></h1><p class="page-description">Search YouTube or paste a playlist share link.</p></div>
+    <div class="page-heading"><p class="eyebrow">A WORLD OF SOUND</p><h1>Find your next<br /><span class="accent-text">favorite.</span></h1><p class="page-description">Search YouTube, or paste a playlist link or shared collection code.</p></div>
     <form class="search-form" @onsubmit="HandleSearch" @onsubmit:preventDefault="true">
-        <label class="search-field"><AppIcon Name="search" Size="21" /><input type="search" aria-label="Search YouTube music or paste a playlist link" placeholder="Songs, artists, or a playlist link…" @bind="searchQuery" @bind:event="oninput" @bind:after="SearchQueryChanged" disabled="@_isAddingPlaylist" /></label>
+        <label class="search-field"><AppIcon Name="search" Size="21" /><input type="search" aria-label="Search YouTube music, playlist links, or collection codes" placeholder="Songs, playlist links, or codes…" @bind="searchQuery" @bind:event="oninput" @bind:after="SearchQueryChanged" disabled="@_isAddingPlaylist" /></label>
         <button class="button button-primary search-submit" type="submit" disabled="@(string.IsNullOrWhiteSpace(searchQuery) || _isAddingPlaylist)" aria-label="Search"><AppIcon Name="arrow" Size="21" /></button>
     </form>
     @if (!string.IsNullOrWhiteSpace(_error)) { <div class="notice notice-error" role="alert"><AppIcon Name="alert" Size="20" /><span>@_error</span></div> }
     @if (!string.IsNullOrWhiteSpace(_playlistNotice)) { <div class="notice" role="status"><AppIcon Name="check" Size="20" /><span>@_playlistNotice</span></div> }
     @if (isSearching)
     {
-        <div class="loading-state" role="status"><span class="spinner"></span>@(IsPlaylistLink(searchQuery) ? "Loading playlist…" : "Finding your music…") <button class="text-button" @onclick="ClearSearch">Cancel</button></div>
+        <div class="loading-state" role="status"><span class="spinner"></span>@(MusicPlayer.Services.SharingPrototypeService.LooksLikeCode(searchQuery) ? "Finding shared collection…" : IsPlaylistLink(searchQuery) ? "Loading playlist…" : "Finding your music…") <button class="text-button" @onclick="ClearSearch">Cancel</button></div>
         <div class="skeleton-list" aria-hidden="true">@for (var i = 0; i < 4; i++) { <div class="skeleton-row"><span></span><div><i></i><i></i></div></div> }</div>
+    }
+    else if (_sharedCollection is { } shared)
+    {
+        <SharedCollectionPreview Collection="shared" @key="shared.Code" />
     }
     else if (_playlist is { } playlist)
     {

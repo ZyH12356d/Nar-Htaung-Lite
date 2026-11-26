@@ -198,7 +198,7 @@ public static class Fixtures
         new Song { Title = "An old favorite", Author = "Unknown artist", FilePath = "/preview/old.m4a" },
         Song("Still, the morning comes", "The Quiet Hours", 2)
     ];
-    private static Song Song(string title, string author, int tone) => new() { Title = title, Author = author, FilePath = $"/preview/{tone}-{title}.m4a", ThumbnailDataUrl = Art(tone) };
+    private static Song Song(string title, string author, int tone) => new() { Title = title, Author = author, VideoId = $"DEMO{tone}{title.Length:000000}", FilePath = $"/preview/{tone}-{title}.m4a", ThumbnailDataUrl = Art(tone) };
     public static string Art(int tone)
     {
         string[] sky = ["#d79b72", "#46747a", "#9ba09c", "#6e6682", "#b7b887"];

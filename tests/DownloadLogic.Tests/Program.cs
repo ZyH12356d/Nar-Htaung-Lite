@@ -20,6 +20,7 @@ var tests = new (string Name, Func<Task> Run)[]
     ("Metadata failures preserve the original downloaded audio", AudioStorageRegression.MetadataFailureAsync),
     ("Typing searches only the latest query and manual submit skips the delay", MusicPlayer.Components.Pages.Search.Search.DebounceRegressionAsync),
     ("Clearing search cancels pending and active requests", MusicPlayer.Components.Pages.Search.Search.ClearRegressionAsync),
+    ("Shared collection codes resolve offline for guests and stop resolving after deletion", MusicPlayer.Components.Pages.Search.Search.SharedCollectionCodeRegressionAsync),
     ("Search pagination cannot publish stale results or dispose a moving iterator", MusicPlayer.Components.Pages.Search.Search.PaginationRegressionAsync),
     ("Leaving search cancels pending typing and active requests", MusicPlayer.Components.Pages.Search.Search.DisposalRegressionAsync),
     ("Playlist share links are recognized in the existing search box", MusicPlayer.Components.Pages.Search.Search.PlaylistLinkRegressionAsync),

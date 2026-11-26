@@ -3,11 +3,13 @@
 @using MusicPlayer.Models
 @inject MusicPlayer.Services.LibraryService Library
 @inject MusicPlayer.Services.PlayerService Player
+@inject MusicPlayer.Services.SharingPrototypeService Sharing
 @inject NavigationManager Navigation
-@implements IDisposable
+@inject IJSRuntime JS
+@implements IAsyncDisposable
 
 <PageTitle>Collections · Nar Htaung Lite</PageTitle>
-<section class="page collections-page">
+<section class="page collections-page" @ref="_page">
     <div class="page-heading"><p class="eyebrow">MADE FOR YOUR MOMENTS</p><h1>Your collections<span class="accent-text">.</span></h1><p class="page-description">Every download has a home. Make a few of your own.</p></div>
     @if (!string.IsNullOrEmpty(_pageError)) { <div class="notice notice-error" role="alert">@_pageError</div> }
     @if (!string.IsNullOrEmpty(Library.CollectionError)) { <div class="notice notice-error" role="alert">@Library.CollectionError</div> }
@@ -19,6 +21,10 @@
         {
             <SelectionToolbar Count="_selectedCollectionIds.Count" Total="Library.Collections.Count" AllSelected="@(Library.Collections.Count > 0 && _selectedCollectionIds.Count == Library.Collections.Count)" Busy="_deleting" OnToggleAll="ToggleAllCollections" OnDelete="AskDeleteSelectedCollections" OnCancel="CancelCollectionSelection" />
         }
+        else if (Library.Collections.Count > 0)
+        {
+            <p class="muted collection-options-hint">Press and hold a collection for options.</p>
+        }
         <div class="collection-grid">
             <button class="collection-card default-collection" @onclick="() => OpenCollection(null)" disabled="@_selectingCollections">
                 <div class="default-collection-art"><AppIcon Name="download" Size="42" /><span>ALWAYS HERE</span></div>
@@ -28,12 +34,17 @@
             {
                 var tracks = Library.GetCollectionSongs(collection.Id).ToList();
                 <div class="collection-entry @(_selectedCollectionIds.Contains(collection.Id) ? "is-selected" : "")" @key="collection.Id">
-                    <button class="collection-card" @onclick="() => CollectionClicked(collection)" aria-label="@($"{(_selectingCollections ? "Select" : "Open")} {collection.Name} collection")">
+                    <button class="collection-card" data-collection-hold="@(!_selectingCollections ? "true" : null)" @onclick="() => CollectionClicked(collection)" aria-label="@($"{(_selectingCollections ? "Select" : "Open")} {collection.Name} collection")">
                         <TrackArtwork Source="@tracks.FirstOrDefault()?.ArtworkSource" Title="@collection.Name" />
                         <span class="collection-card-copy"><span class="collection-kind">@(collection.IsDeviceFolder ? "DEVICE FOLDER" : "YOUR COLLECTION")</span><strong>@collection.Name</strong><span>@TrackCount(tracks.Count)</span>@if (collection.IsDeviceFolder) { <small class="folder-path">@collection.FolderPath</small> }</span>
                     </button>
                     @if (_selectingCollections) { <label class="collection-select"><input type="checkbox" checked="@_selectedCollectionIds.Contains(collection.Id)" @onchange="() => ToggleCollection(collection.Id)" aria-label="Select @collection.Name" disabled="@_deleting" /></label> }
-                    else { <button class="icon-button collection-delete" @onclick="() => AskDeleteCollection(collection)" aria-label="Delete collection: @collection.Name"><AppIcon Name="trash" Size="18" /></button> }
+                    else
+                    {
+                        <button class="icon-button collection-options" data-collection-options aria-label="Options for @collection.Name" aria-haspopup="dialog" @onclick="() => _actionCollection = collection">
+                            <AppIcon Name="more" Size="20" />
+                        </button>
+                    }
                 </div>
             }
         </div>
@@ -49,6 +60,7 @@
             <div class="collection-play-actions">
                 <button class="button button-primary small-button" @onclick="Shuffle" disabled="@(!SelectedSongs.Any())" aria-label="Shuffle @SelectedName"><AppIcon Name="shuffle" Size="17" />Shuffle</button>
                 @if (_selectedId is not null) { <button class="button button-secondary small-button" @onclick="OpenAdd"><AppIcon Name="plus" Size="18" />Add songs</button> }
+                @if (_selectedId is not null) { <button class="button button-secondary small-button" @onclick="() => StartShare(_selectedId)"><AppIcon Name="share" Size="17" />Share collection</button> }
                 @if (SelectedSongs.Any() && !_selectingTracks) { <button class="text-button" @onclick="() => _selectingTracks = true">Select tracks</button> }
                 @if (_selectedId is not null) { <button class="text-button danger-text" @onclick="DeleteCurrentCollection"><AppIcon Name="trash" Size="16" />Delete collection</button> }
             </div>
@@ -71,6 +83,20 @@
         }
     }
 </section>
+
+@if (_actionCollection is { } actionCollection)
+{
+    <AppDialog Title="@actionCollection.Name" Eyebrow="COLLECTION OPTIONS" OnClose="CloseCollectionOptions">
+        <div class="collection-action-list">
+            <button class="button button-secondary" @onclick="() => StartShare(actionCollection.Id)"><AppIcon Name="share" Size="19" />Share collection</button>
+            <button class="button button-secondary danger-text" @onclick="() => DeleteFromOptions(actionCollection)"><AppIcon Name="trash" Size="19" />Delete collection</button>
+        </div>
+    </AppDialog>
+}
+@if (_shareCollectionId is not null && Sharing.User is not null)
+{
+    <ShareCollectionDialog CollectionId="@_shareCollectionId" OnClose="CloseShareDialog" />
+}
 
 @if (_editing)
 {
@@ -111,6 +137,11 @@
 
 @code {
     [Parameter] public string? CollectionId { get; set; }
+    [SupplyParameterFromQuery(Name = "share")] public string? ShareRequest { get; set; }
+    private ElementReference _page;
+    private IJSObjectReference? _collectionGestures;
+    private MusicCollection? _actionCollection;
+    private string? _shareCollectionId;
     private bool _showDetail, _editing, _creating, _saving;
     private string? _selectedId;
     private string _name = "", _filter = "", _editorError = "", _pageError = "";
@@ -149,6 +180,9 @@
     }
     protected override async Task OnParametersSetAsync()
     {
+        _actionCollection = null;
+        _shareCollectionId = Sharing.User is not null && Library.Collections.Any(c => c.Id == ShareRequest)
+            ? ShareRequest : null;
         CancelTrackSelection();
         CancelCollectionSelection();
         if (!_deleting) CloseDelete();
@@ -158,6 +192,12 @@
         if (_selectedId is not null && !Library.Collections.Any(c => c.Id == _selectedId)) { BackToCollections(); return; }
         UpdateSongLists();
         await Player.SelectCollectionAsync(_selectedId);
+    }
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        await using var module = await JS.InvokeAsync<IJSObjectReference>("import", "./collection-gestures.js");
+        _collectionGestures = await module.InvokeAsync<IJSObjectReference>("register", _page);
     }
     private void Refresh() => _ = InvokeAsync(() =>
     {
@@ -222,6 +262,28 @@
         if (_selectingCollections) ToggleCollection(collection.Id);
         else OpenCollection(collection.Id);
     }
+    private void CloseCollectionOptions() => _actionCollection = null;
+    private void DeleteFromOptions(MusicCollection collection)
+    {
+        CloseCollectionOptions();
+        AskDeleteCollection(collection);
+    }
+    private void StartShare(string collectionId)
+    {
+        CloseCollectionOptions();
+        if (Sharing.User is null)
+        {
+            Navigation.NavigateTo("/login?collection=" + Uri.EscapeDataString(collectionId));
+            return;
+        }
+
+        _shareCollectionId = collectionId;
+    }
+    private void CloseShareDialog()
+    {
+        _shareCollectionId = null;
+        if (ShareRequest is not null) Navigation.NavigateTo("/album", replace: true);
+    }
     private void ToggleAllCollections()
     {
         if (_selectedCollectionIds.Count == Library.Collections.Count) _selectedCollectionIds.Clear();
@@ -280,5 +342,16 @@
         await Player.PlayFromCollectionAsync(_selectedId, shuffle: true);
         Player.IsPlayerExpanded = Player.CurrentSong is not null;
     }
-    public void Dispose() { Library.LibraryUpdated -= Refresh; Player.PropertyChanged -= PlayerChanged; }
+    public async ValueTask DisposeAsync()
+    {
+        Library.LibraryUpdated -= Refresh;
+        Player.PropertyChanged -= PlayerChanged;
+        if (_collectionGestures is null) return;
+        try
+        {
+            await _collectionGestures.InvokeVoidAsync("dispose");
+            await _collectionGestures.DisposeAsync();
+        }
+        catch (JSDisconnectedException) { }
+    }
 }

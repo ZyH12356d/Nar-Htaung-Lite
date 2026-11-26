@@ -1,0 +1,46 @@
+@using MusicPlayer.Services
+
+<section class="shared-preview" aria-label="Shared collection">
+    <div class="shared-recipient-hero">
+        <TrackArtwork Title="@Collection.Name" />
+        <div>
+            <p class="eyebrow">SHARED COLLECTION</p>
+            <h2>@Collection.Name</h2>
+            <p class="page-description">By @Collection.OwnerName · @SongCount(Collection.Tracks.Count)</p>
+        </div>
+    </div>
+    <div class="shared-download-card">
+        <div>
+            <h3>Download collection</h3>
+            <p>This is a preview. No audio will be downloaded.</p>
+            <span class="sharing-guest"><AppIcon Name="check" Size="16" />No account needed</span>
+        </div>
+        <button class="button button-primary" @onclick="() => _downloadPreview = true"><AppIcon Name="download" Size="18" />Preview download</button>
+    </div>
+    <div class="section-heading"><h3>In this collection <span class="count-label">@Collection.Tracks.Count</span></h3></div>
+    <ol class="recipient-track-list">
+        @foreach (var track in Collection.Tracks)
+        {
+            <li @key="track.VideoId">
+                <TrackArtwork Title="@track.Title" Class="track-cover" />
+                <span><strong>@track.Title</strong><small>@track.Author</small></span>
+            </li>
+        }
+    </ol>
+</section>
+@if (_downloadPreview)
+{
+    <AppDialog Title="Ready to download" Eyebrow="NO ACCOUNT NEEDED" OnClose="() => _downloadPreview = false">
+        <p class="dialog-description"><strong>@SongCount(Collection.Tracks.Count)</strong> from <strong>@Collection.Name</strong> would be added to Downloads and saved to a collection.</p>
+        <p class="prototype-note">This is a UI preview. No audio has been queued or downloaded.</p>
+        <div class="collection-dialog-actions">
+            <button class="button button-primary" @onclick="() => _downloadPreview = false">Got it<AppIcon Name="check" Size="17" /></button>
+        </div>
+    </AppDialog>
+}
+
+@code {
+    [Parameter, EditorRequired] public PrototypeSharedCollection Collection { get; set; } = default!;
+    private bool _downloadPreview;
+    private static string SongCount(int count) => $"{count} {(count == 1 ? "song" : "songs")}";
+}

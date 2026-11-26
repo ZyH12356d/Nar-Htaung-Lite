@@ -1,0 +1,112 @@
+@using MusicPlayer.Services
+@inject LibraryService Library
+@inject SharingPrototypeService Sharing
+@implements IDisposable
+
+<AppDialog Title="@DialogTitle" Eyebrow="@_sourceName" OnClose="OnClose">
+    @if (_createdCode is not null)
+    {
+        <p class="dialog-description" role="status">Send this code to someone. They can paste it into Search without signing in.</p>
+        <CollectionShareCode Code="@_createdCode" />
+        <p class="muted">This demo code works only in this app session.</p>
+        <div class="collection-dialog-actions">
+            <a class="button button-secondary" href="/sharing">Open Shared</a>
+            <button type="button" class="button button-primary" @onclick="OnClose">Done</button>
+        </div>
+    }
+    else
+    {
+        <form class="sharing-editor" @onsubmit="Save" @onsubmit:preventDefault="true">
+            <div>
+                <label class="field-label" for="share-name">Shared collection name</label>
+                <input id="share-name" class="collection-name-input" maxlength="60" required @bind="_name" @bind:event="oninput" />
+            </div>
+            @if (_tracks.Count == 0)
+            {
+                <p class="notice notice-error">This collection has no downloaded songs with video IDs.</p>
+            }
+            else
+            {
+                <div class="share-inclusion">
+                    <AppIcon Name="music" Size="23" />
+                    <div>
+                        <strong>@Count(_tracks.Count) ready to share</strong>
+                        @if (_usingSavedTracks)
+                        {
+                            <p>Using the songs already shared with this code.</p>
+                        }
+                        else if (_excludedCount > 0)
+                        {
+                            <p>@Count(_excludedCount) left out (device music or missing video ID).</p>
+                        }
+                    </div>
+                </div>
+                <ol class="share-track-preview">
+                    @foreach (var track in _tracks)
+                    {
+                        <li @key="track.VideoId"><strong>@track.Title</strong><span>@track.Author</span></li>
+                    }
+                </ol>
+                <p class="dialog-description">The recipient can paste your code into Search without signing in.</p>
+            }
+            @if (_error.Length > 0)
+            {
+                <p class="notice notice-error" role="alert">@_error</p>
+            }
+            <div class="collection-dialog-actions">
+                <button type="button" class="button button-secondary" @onclick="OnClose">Cancel</button>
+                <button type="submit" class="button button-primary" disabled="@(_tracks.Count == 0 || string.IsNullOrWhiteSpace(_name))">
+                    @(Shared is null ? "Create code" : "Save demo changes")
+                </button>
+            </div>
+        </form>
+    }
+</AppDialog>
+
+@code {
+    [Parameter, EditorRequired] public string CollectionId { get; set; } = "";
+    [Parameter] public PrototypeSharedCollection? Shared { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback OnSaved { get; set; }
+
+    private string _sourceName = "", _name = "", _error = "";
+    private string? _createdCode;
+    private string DialogTitle => _createdCode is not null ? "Your collection code" : Shared is null ? "Share collection" : "Edit shared collection";
+    private IReadOnlyList<PrototypeSharedTrack> _tracks = Array.Empty<PrototypeSharedTrack>();
+    private int _excludedCount;
+    private bool _usingSavedTracks;
+
+    protected override void OnInitialized()
+    {
+        Library.LibraryUpdated += LibraryChanged;
+        _sourceName = Library.Collections.FirstOrDefault(c => c.Id == CollectionId)?.Name ?? "";
+        _name = Shared?.Name ?? _sourceName;
+        UpdateTracks();
+    }
+
+    private void UpdateTracks()
+    {
+        var songs = Library.GetCollectionSongs(CollectionId).ToArray();
+        _tracks = SharingPrototypeService.ShareableTracks(songs);
+        _excludedCount = songs.Count(s => s.IsLocal || string.IsNullOrWhiteSpace(s.VideoId));
+        _usingSavedTracks = Shared is not null && _tracks.Count == 0;
+        if (_usingSavedTracks) _tracks = Shared!.Tracks;
+    }
+
+    private void LibraryChanged() => _ = InvokeAsync(() => { UpdateTracks(); StateHasChanged(); });
+
+    private async Task Save()
+    {
+        if (_createdCode is not null) return;
+        try
+        {
+            var saved = Sharing.Save(Shared?.Code, CollectionId, _name, _tracks);
+            if (Shared is null) _createdCode = saved.Code;
+            else await OnSaved.InvokeAsync();
+        }
+        catch (ArgumentException ex) { _error = ex.Message; }
+    }
+
+    private static string Count(int count) => $"{count} {(count == 1 ? "song" : "songs")}";
+    public void Dispose() => Library.LibraryUpdated -= LibraryChanged;
+}
