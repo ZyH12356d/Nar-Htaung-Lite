@@ -30,13 +30,13 @@ npx wrangler d1 migrations apply nar-htaung-lite-sharing --local
 npx wrangler dev --port 8787
 ```
 
-Pass `SharingWorkerUrl` and, optionally, `SharingAuthUrl` as MSBuild properties when
-building the app. The local API defaults to port 5085 on `10.0.2.2` for Android and
-`127.0.0.1` elsewhere. From the repo root, an Android emulator build with both services
-running on the host can use:
+The app defaults to the deployed Worker. To use a local Worker, pass
+`SharingWorkerUrl` when building the app. Pass `SharingAuthUrl` to point login and
+registration at your local API. From the repo root, an Android emulator build
+with both services running on the host can use this command.
 
 ```powershell
-dotnet build MusicPlayer/MusicPlayer.csproj -f net10.0-android -p:SharingWorkerUrl=http://10.0.2.2:8787
+dotnet build MusicPlayer/MusicPlayer.csproj -f net10.0-android -p:SharingWorkerUrl=http://10.0.2.2:8787 -p:SharingAuthUrl=http://10.0.2.2:5085
 ```
 
 For a physical Android device over USB, use `adb reverse tcp:5085 tcp:5085` and pass
@@ -45,9 +45,10 @@ For a physical Android device over USB, use `adb reverse tcp:5085 tcp:5085` and 
 
 ## Deploy to Cloudflare
 
-Create the D1 database with `npx wrangler d1 create nar-htaung-lite-sharing` and
-put the returned UUID in `wrangler.toml`. Apply the migration to that database, then
-deploy. In PowerShell, pipe the contents of your public PEM to the Worker binding.
+The [live Worker](https://nar-htaung-lite-sharing.xotharnge.workers.dev) uses the D1
+database in `wrangler.toml`. To deploy to a different Cloudflare account, create a
+D1 database with `npx wrangler d1 create nar-htaung-lite-sharing` and set its UUID
+in that file. Apply the migration, deploy, and configure the RSA public key.
 
 ```powershell
 npx wrangler d1 migrations apply nar-htaung-lite-sharing --remote
@@ -56,8 +57,8 @@ $publicKeyPath = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')
 Get-Content -Raw -LiteralPath $publicKeyPath | npx wrangler secret put AUTH_PUBLIC_KEY
 ```
 
-Set `SharingWorkerUrl` to the deployed HTTPS URL in the app build. The local auth
-API only has to be reachable by the device that registers or signs in.
+Override `SharingWorkerUrl` in the app build if you deploy to a different URL.
+The local auth API only has to be reachable by the device that registers or signs in.
 
 ## Verify
 

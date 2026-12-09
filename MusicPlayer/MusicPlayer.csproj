@@ -18,6 +18,7 @@
         <ImplicitUsings>enable</ImplicitUsings>
         <EnableDefaultCssItems>false</EnableDefaultCssItems>
         <Nullable>enable</Nullable>
+        <SharingWorkerUrl Condition="'$(SharingWorkerUrl)' == ''">https://nar-htaung-lite-sharing.xotharnge.workers.dev</SharingWorkerUrl>
 
         <!-- Display name -->
         <ApplicationTitle>Nar Htaung Lite</ApplicationTitle>

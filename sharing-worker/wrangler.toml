@@ -5,5 +5,4 @@ compatibility_date = "2026-12-08"
 [[d1_databases]]
 binding = "DB"
 database_name = "nar-htaung-lite-sharing"
-# Replace with the D1 database UUID for deployment. Local development uses local storage.
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "07114f1e-4882-4db1-b3e5-4b4ce8a6a369"
