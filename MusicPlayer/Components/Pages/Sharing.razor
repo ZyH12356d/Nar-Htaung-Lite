@@ -1,12 +1,17 @@
 @page "/sharing"
 @using MusicPlayer.Services
-@inject SharingPrototypeService SharingState
+@inject SharingService SharingState
 @implements IDisposable
 
 <PageTitle>Shared collections · Nar Htaung Lite</PageTitle>
 <section class="page sharing-page">
     <div class="page-heading"><h1>Shared collections<span class="accent-text">.</span></h1></div>
-    <p class="prototype-note"><AppIcon Name="info" Size="17" />UI prototype · Created codes and demo accounts work only in this app session.</p>
+    @if (SharingState.IsPreview)
+    {
+        <p class="prototype-note"><AppIcon Name="info" Size="17" />Sample accounts and codes work for this preview session.</p>
+    }
+    @if (_notice.Length > 0) { <p class="notice" role="status">@_notice</p> }
+    @if (_error.Length > 0) { <p class="notice notice-error" role="alert">@_error</p> }
     @if (_preview is { } preview)
     {
         <button class="text-button back-link" @onclick="() => _preview = null"><AppIcon Name="back" Size="18" />Back to shared collections</button>
@@ -19,15 +24,25 @@
             <h2>Share a collection</h2>
             <p>Sign in to share collections and manage your codes. Recipients can paste a code into Search without an account.</p>
             <div class="sharing-actions"><a class="button button-primary" href="/login">Sign in<AppIcon Name="arrow" Size="18" /></a><a class="button button-secondary" href="/register">Create account</a></div>
-            <p>Try <code>@SharingPrototypeService.SampleCode</code> in <a class="text-button" href="/search">Search<AppIcon Name="arrow" Size="16" /></a>.</p>
+            @if (SharingState.IsPreview)
+            {
+                <p>Try <code>NHL-SAMPLE</code> in <a class="text-button" href="/search">Search<AppIcon Name="arrow" Size="16" /></a>.</p>
+            }
         </div>
     }
     else
     {
         <div class="sharing-account"><span class="sharing-avatar"><AppIcon Name="user" Size="22" /></span><div><span class="muted">Sharing as</span><strong>@SharingState.User.Name</strong></div><button class="text-button" @onclick="SignOut">Sign out</button></div>
-        <div class="section-heading collection-shelves-heading"><h2>Your codes <span class="count-label">@SharingState.MyCollections.Count</span></h2><a class="text-button" href="/album">Go to collections<AppIcon Name="arrow" Size="16" /></a></div>
-        @if (_notice.Length > 0) { <p class="notice" role="status">@_notice</p> }
-        @if (SharingState.MyCollections.Count == 0)
+        <div class="section-heading collection-shelves-heading"><h2>Your codes <span class="count-label">@_collections.Count</span></h2><a class="text-button" href="/album">Go to collections<AppIcon Name="arrow" Size="16" /></a></div>
+        @if (_loading)
+        {
+            <p role="status">Loading your codes…</p>
+        }
+        else if (_loadFailed)
+        {
+            <button class="text-button" @onclick="LoadCollections">Retry</button>
+        }
+        else if (_collections.Count == 0)
         {
             <div class="sharing-empty">
                 <span class="sharing-symbol"><AppIcon Name="library" Size="28" /></span>
@@ -36,7 +51,7 @@
             </div>
         }
         <div class="shared-collection-grid">
-            @foreach (var shared in SharingState.MyCollections)
+            @foreach (var shared in _collections)
             {
                 <article class="shared-collection-card" @key="shared.Code">
                     <div class="shared-card-heading"><TrackArtwork Title="@shared.Name" /><div><h3>@shared.Name</h3><p class="muted">@Count(shared.Tracks.Count)</p></div></div>
@@ -57,40 +72,106 @@
 {
     <ShareCollectionDialog CollectionId="@editing.SourceCollectionId" Shared="editing" OnClose="() => _editing = null" OnSaved="ShareUpdated" />
 }
-@if (_deleting is not null)
+@if (_deleting is not null && SharingState.User is not null)
 {
-    <AppDialog Title="Delete this collection code?" Eyebrow="SHARED COLLECTION" OnClose="() => _deleting = null">
+    <AppDialog Title="Delete this collection code?" Eyebrow="SHARED COLLECTION" OnClose="CloseDelete">
         <p class="dialog-description">People will no longer be able to find <strong>@_deleting.Name</strong> with this code. The original collection stays in your library.</p>
+        @if (_deleteError.Length > 0) { <p class="notice notice-error" role="alert">@_deleteError</p> }
         <div class="collection-dialog-actions">
-            <button class="button button-secondary" @onclick="() => _deleting = null">Keep code</button>
-            <button class="button button-danger" @onclick="Delete">Delete code</button>
+            <button class="button button-secondary" @onclick="CloseDelete" disabled="@_deleteBusy">Keep code</button>
+            <button class="button button-danger" @onclick="Delete" disabled="@_deleteBusy">Delete code</button>
         </div>
     </AppDialog>
 }
 
 @code {
-    private string _notice = "";
-    private PrototypeSharedCollection? _editing, _deleting, _preview;
+    private string _notice = "", _error = "", _deleteError = "";
+    private SharedCollection? _editing, _deleting, _preview;
+    private IReadOnlyList<SharedCollection> _collections = Array.Empty<SharedCollection>();
+    private readonly CancellationTokenSource _lifetime = new();
+    private bool _loading, _loadFailed, _deleteBusy;
     private static string Count(int count) => $"{count} {(count == 1 ? "song" : "songs")}";
-    protected override void OnInitialized() => SharingState.Changed += Refresh;
-    private void Refresh() => _ = InvokeAsync(StateHasChanged);
+    protected override async Task OnInitializedAsync()
+    {
+        SharingState.Changed += Refresh;
+        await LoadCollections();
+    }
+
+    private async Task LoadCollections()
+    {
+        var user = SharingState.User;
+        if (user is null || _loading) return;
+        _loading = true;
+        _loadFailed = false;
+        _error = "";
+        var cancellation = _lifetime.Token;
+        try
+        {
+            var collections = await SharingState.ListAsync(cancellation);
+            if (ReferenceEquals(user, SharingState.User)) _collections = collections;
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+        catch (SharingException ex)
+        {
+            _loadFailed = true;
+            _error = ex.Message;
+        }
+        finally { _loading = false; }
+    }
+
+    private void Refresh() => _ = InvokeAsync(() =>
+    {
+        if (SharingState.User is null)
+        {
+            _editing = _deleting = null;
+            _collections = Array.Empty<SharedCollection>();
+        }
+        StateHasChanged();
+    });
+
     private void SignOut()
     {
-        _editing = _deleting = null;
-        _notice = "";
+        _notice = _error = _deleteError = "";
         SharingState.SignOut();
     }
-    private void ShareUpdated()
+    private async Task ShareUpdated()
     {
-        _notice = "Demo collection updated.";
+        _notice = "Shared collection updated.";
         _editing = null;
+        await LoadCollections();
     }
-    private void Delete()
+
+    private void CloseDelete()
     {
-        if (_deleting is null) return;
-        SharingState.Delete(_deleting.Code);
+        if (_deleteBusy) return;
         _deleting = null;
-        _notice = "Collection code deleted.";
+        _deleteError = "";
     }
-    public void Dispose() => SharingState.Changed -= Refresh;
+
+    private async Task Delete()
+    {
+        if (_deleting is not { } share || _deleteBusy) return;
+        _deleteBusy = true;
+        _deleteError = "";
+        try
+        {
+            await SharingState.DeleteAsync(share.Code);
+            _collections = _collections.Where(c => c.Code != share.Code).ToArray();
+            _deleting = null;
+            _notice = "Collection code deleted.";
+        }
+        catch (SharingException ex)
+        {
+            if (SharingState.User is null) _error = ex.Message;
+            else _deleteError = ex.Message;
+        }
+        finally { _deleteBusy = false; }
+    }
+
+    public void Dispose()
+    {
+        SharingState.Changed -= Refresh;
+        _lifetime.Cancel();
+        _lifetime.Dispose();
+    }
 }

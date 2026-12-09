@@ -1,0 +1,9 @@
+name = "nar-htaung-lite-sharing"
+main = "src/index.mjs"
+compatibility_date = "2026-12-08"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "nar-htaung-lite-sharing"
+# Replace with the D1 database UUID for deployment. Local development uses local storage.
+database_id = "00000000-0000-0000-0000-000000000000"

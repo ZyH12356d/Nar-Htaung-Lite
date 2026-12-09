@@ -1,0 +1,118 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import test from "node:test";
+import worker from "../src/index.mjs";
+
+const videoA = "aaaaaaaaaaa";
+const videoB = "bbbbbbbbbbb";
+const videoC = "CCCCCCCCCCC";
+const videoD = "ddddddddddd";
+const owner = "a".repeat(32);
+const other = "b".repeat(32);
+
+async function fixture(t) {
+    const sqlite = new DatabaseSync(":memory:");
+    t.after(() => sqlite.close());
+    sqlite.exec(readFileSync(new URL("../migrations/0001_sharing.sql", import.meta.url), "utf8"));
+    const db = {
+        prepare(sql) {
+            return {
+                bind(...params) {
+                    const stmt = sqlite.prepare(sql);
+                    return {
+                        first: async () => stmt.get(...params) ?? null,
+                        all: async () => ({ results: stmt.all(...params) }),
+                        run: async () => stmt.columns().length
+                            ? { results: stmt.all(...params) }
+                            : { results: [], meta: stmt.run(...params) }
+                    };
+                }
+            };
+        },
+        async batch(statements) {
+            sqlite.exec("BEGIN");
+            const results = [];
+            try {
+                for (const statement of statements) results.push(await statement.run());
+                sqlite.exec("COMMIT");
+                return results;
+            } catch (error) {
+                sqlite.exec("ROLLBACK");
+                throw error;
+            }
+        }
+    };
+    const algorithm = { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]) };
+    const keys = await crypto.subtle.generateKey(algorithm, true, ["sign", "verify"]);
+    const publicKey = Buffer.from(await crypto.subtle.exportKey("spki", keys.publicKey)).toString("base64");
+    const env = { DB: db, AUTH_PUBLIC_KEY: `-----BEGIN PUBLIC KEY-----\n${publicKey}\n-----END PUBLIC KEY-----` };
+    const encode = value => Buffer.from(JSON.stringify(value)).toString("base64url");
+    async function token(id, claims = {}) {
+        const input = `${encode({ alg: "RS256" })}.${encode({
+            iss: "nar-htaung-lite-auth", aud: "nar-htaung-lite-api", sub: id, name: "Listener",
+            exp: Math.floor(Date.now() / 1000) + 900, ...claims
+        })}`;
+        const signature = await crypto.subtle.sign(algorithm, keys.privateKey, Buffer.from(input));
+        return `${input}.${Buffer.from(signature).toString("base64url")}`;
+    }
+    function call(method, code = "", auth, body) {
+        return worker.fetch(new Request("https://sharing.test/api/shares" + (code ? "/" + code : ""), {
+            method, headers: auth ? { Authorization: `Bearer ${auth}` } : undefined,
+            body: body === undefined ? undefined : JSON.stringify(body)
+        }), env);
+    }
+    const request = (name, videoIds) => ({
+        name, videoIds, sourceCollectionId: "local-collection", requestId: randomUUID().replaceAll("-", "")
+    });
+    const songs = () => sqlite.prepare("SELECT video_id FROM songs ORDER BY id").all().map(row => row.video_id);
+    const links = () => sqlite.prepare("SELECT collection_id, song_id FROM collection_songs ORDER BY collection_id, position")
+        .all().map(row => [row.collection_id, row.song_id]);
+    return { sqlite, call, request, songs, links, token };
+}
+
+test("shares use numeric song IDs, preserve order and only delete orphan songs", async t => {
+    const { call, request, songs, links, token } = await fixture(t);
+    const firstOwner = await token(owner);
+    const secondOwner = await token(other);
+    const firstRequest = request("First", [videoA, videoB, videoB, videoC]);
+    const first = await call("POST", "", firstOwner, firstRequest);
+    assert.equal(first.status, 201);
+    const { code: firstCode } = await first.json();
+    const replay = await call("POST", "", firstOwner, firstRequest);
+    assert.equal(replay.status, 200);
+    assert.equal((await replay.json()).code, firstCode);
+    const second = await call("POST", "", secondOwner, request("Second", [videoC, videoD]));
+    assert.equal(second.status, 201);
+    const { code: secondCode } = await second.json();
+    assert.deepEqual(songs(), [videoA, videoB, videoC, videoD]);
+    assert.deepEqual(links(), [[1, 1], [1, 2], [1, 3], [2, 3], [2, 4]]);
+    const guest = await call("GET", firstCode.toLowerCase());
+    assert.deepEqual(await guest.json(), { code: firstCode, name: "First", ownerName: "Listener", videoIds: [videoA, videoB, videoC] });
+    assert.equal((await call("DELETE", firstCode, secondOwner)).status, 404);
+    assert.equal((await call("PATCH", firstCode, secondOwner, { name: "Other", videoIds: ["eeeeeeeeeee"] })).status, 404);
+    assert.deepEqual((await (await call("GET", "", secondOwner)).json()).map(share => share.code), [secondCode]);
+    assert.equal((await call("DELETE", firstCode, firstOwner)).status, 204);
+    assert.equal((await call("GET", firstCode)).status, 404);
+    assert.deepEqual(songs(), [videoC, videoD]);
+    assert.deepEqual(links(), [[2, 3], [2, 4]]);
+
+    const updated = await call("PATCH", secondCode, secondOwner, { name: "Edited", videoIds: [videoD, videoB] });
+    assert.equal(updated.status, 200);
+    assert.deepEqual((await updated.json()).videoIds, [videoD, videoB]);
+    assert.deepEqual(songs(), [videoD, videoB]);
+    assert.equal((await call("DELETE", secondCode, secondOwner)).status, 204);
+    assert.deepEqual(songs(), []);
+});
+
+test("expired, wrong-audience and unsigned owner requests cannot write", async t => {
+    const { call, request, songs, token } = await fixture(t);
+    const valid = await token(owner);
+    const forged = valid.slice(0, valid.lastIndexOf(".") + 1) + Buffer.alloc(256).toString("base64url");
+    const invalidTokens = [undefined, forged, await token(owner, { exp: 1 }), await token(owner, { aud: "elsewhere" })];
+    for (const auth of invalidTokens)
+        assert.equal((await call("POST", "", auth, request("First", [videoA]))).status, 401);
+    assert.equal((await call("POST", "", valid, request("First", ["invalid"]))).status, 400);
+    assert.deepEqual(songs(), []);
+});

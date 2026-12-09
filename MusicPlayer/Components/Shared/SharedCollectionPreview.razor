@@ -1,4 +1,10 @@
 @using MusicPlayer.Services
+@using YoutubeExplode.Videos
+@inject SharingService Sharing
+@inject YoutubeExplode.YoutubeClient Youtube
+@inject DownloadService Downloads
+@inject LibraryService Library
+@implements IDisposable
 
 <section class="shared-preview" aria-label="Shared collection">
     <div class="shared-recipient-hero">
@@ -12,35 +18,161 @@
     <div class="shared-download-card">
         <div>
             <h3>Download collection</h3>
-            <p>This is a preview. No audio will be downloaded.</p>
+            <p>@(Sharing.IsPreview ? "This is a preview. No audio will be downloaded." : "Choose tracks to save to your library.")</p>
             <span class="sharing-guest"><AppIcon Name="check" Size="16" />No account needed</span>
         </div>
-        <button class="button button-primary" @onclick="() => _downloadPreview = true"><AppIcon Name="download" Size="18" />Preview download</button>
+        <button class="button button-primary" disabled="@(_selected.Count == 0 || _resolving || _queueing)" @onclick="() => _downloadPreview = true">
+            <AppIcon Name="download" Size="18" />@(Sharing.IsPreview ? "Preview download" : $"Download selected ({_selected.Count})")
+        </button>
     </div>
+    @if (_notice.Length > 0) { <p class="notice" role="status">@_notice</p> }
     <div class="section-heading"><h3>In this collection <span class="count-label">@Collection.Tracks.Count</span></h3></div>
+    @if (!Sharing.IsPreview)
+    {
+        <button class="text-button" disabled="@_queueing" @onclick="ToggleAll">@(_selected.Count == Collection.Tracks.Count ? "Deselect all" : "Select all")</button>
+    }
     <ol class="recipient-track-list">
-        @foreach (var track in Collection.Tracks)
+        @foreach (var track in Collection.Tracks.Take(_visibleCount))
         {
+            var video = _videos.GetValueOrDefault(track.VideoId);
+            var title = track.Title ?? video?.Title ?? $"YouTube video {track.VideoId}";
             <li @key="track.VideoId">
-                <TrackArtwork Title="@track.Title" Class="track-cover" />
-                <span><strong>@track.Title</strong><small>@track.Author</small></span>
+                @if (!Sharing.IsPreview)
+                {
+                    <input type="checkbox" checked="@_selected.Contains(track.VideoId)" disabled="@_queueing"
+                           aria-label="@title" @onchange="e => ToggleTrack(track.VideoId, e.Value is true)" />
+                }
+                <TrackArtwork Title="@title" Source="@video?.Thumbnails.FirstOrDefault()?.Url" Class="track-cover" />
+                <span><strong>@title</strong><small>@(track.Author ?? video?.Author.ChannelTitle)</small></span>
             </li>
         }
     </ol>
+    @if (_resolving) { <p role="status">Loading track details…</p> }
+    @if (_visibleCount < Collection.Tracks.Count)
+    {
+        <button class="text-button" disabled="@(_resolving || _queueing)" @onclick="LoadMore">Show more tracks</button>
+    }
 </section>
 @if (_downloadPreview)
 {
-    <AppDialog Title="Ready to download" Eyebrow="NO ACCOUNT NEEDED" OnClose="() => _downloadPreview = false">
-        <p class="dialog-description"><strong>@SongCount(Collection.Tracks.Count)</strong> from <strong>@Collection.Name</strong> would be added to Downloads and saved to a collection.</p>
-        <p class="prototype-note">This is a UI preview. No audio has been queued or downloaded.</p>
-        <div class="collection-dialog-actions">
-            <button class="button button-primary" @onclick="() => _downloadPreview = false">Got it<AppIcon Name="check" Size="17" /></button>
-        </div>
+    <AppDialog Title="Ready to download" Eyebrow="NO ACCOUNT NEEDED" OnClose="CloseDownload">
+        <p class="dialog-description"><strong>@SongCount(_selected.Count)</strong> selected from <strong>@Collection.Name</strong>.</p>
+        @if (Sharing.IsPreview)
+        {
+            <p class="prototype-note">This is a UI preview. No audio has been queued or downloaded.</p>
+            <div class="collection-dialog-actions">
+                <button class="button button-primary" @onclick="CloseDownload">Got it<AppIcon Name="check" Size="17" /></button>
+            </div>
+        }
+        else
+        {
+            <label><input type="checkbox" @bind="_saveToCollection" disabled="@_queueing" /> Save to a collection named @Collection.Name</label>
+            <div class="collection-dialog-actions">
+                <button class="button button-secondary" @onclick="CloseDownload" disabled="@_queueing">Cancel</button>
+                <button class="button button-primary" @onclick="QueueDownloads" disabled="@_queueing">@(_queueing ? "Preparing downloads…" : "Add to Downloads")</button>
+            </div>
+        }
     </AppDialog>
 }
 
 @code {
-    [Parameter, EditorRequired] public PrototypeSharedCollection Collection { get; set; } = default!;
-    private bool _downloadPreview;
+    [Parameter, EditorRequired] public SharedCollection Collection { get; set; } = default!;
+    private const int PageSize = 12;
+    private readonly Dictionary<string, IVideo> _videos = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _selected = new(StringComparer.Ordinal);
+    private readonly CancellationTokenSource _lifetime = new();
+    private bool _downloadPreview, _resolving, _queueing, _saveToCollection = true;
+    private int _visibleCount;
+    private string _notice = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        ToggleAll();
+        if (Sharing.IsPreview) _visibleCount = Collection.Tracks.Count;
+        else await LoadMore();
+    }
+
+    private void ToggleAll()
+    {
+        if (_selected.Count == Collection.Tracks.Count) _selected.Clear();
+        else _selected.UnionWith(Collection.Tracks.Select(track => track.VideoId));
+    }
+
+    private void ToggleTrack(string id, bool selected)
+    {
+        if (selected) _selected.Add(id);
+        else _selected.Remove(id);
+    }
+
+    private async Task LoadMore()
+    {
+        var tracks = Collection.Tracks.Skip(_visibleCount).Take(PageSize).ToArray();
+        _visibleCount += tracks.Length;
+        _resolving = true;
+        var token = _lifetime.Token;
+        try { await ResolveAsync(tracks, token); }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        finally { _resolving = false; }
+    }
+
+    private async Task ResolveAsync(IEnumerable<SharedTrack> tracks, CancellationToken token)
+    {
+        var ids = tracks.Select(track => track.VideoId).Where(id => !_videos.ContainsKey(id)).ToArray();
+        var resolved = new IVideo?[ids.Length];
+        await Parallel.ForEachAsync(Enumerable.Range(0, ids.Length),
+            new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = token }, async (index, cancellation) =>
+        {
+            try { resolved[index] = await Youtube.Videos.GetAsync(ids[index], cancellation); }
+            catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { throw; }
+            catch (Exception) { /* A video may be unavailable. Continue resolving the rest of the collection. */ }
+        });
+        foreach (var video in resolved.OfType<IVideo>()) _videos[video.Id.Value] = video;
+    }
+
+    private async Task QueueDownloads()
+    {
+        if (_queueing || _resolving || _selected.Count == 0) return;
+        var tracks = Collection.Tracks.Where(track => _selected.Contains(track.VideoId)).ToArray();
+        var token = _lifetime.Token;
+        _queueing = true;
+        _notice = "";
+        try
+        {
+            await ResolveAsync(tracks, token);
+            var videos = tracks.Select(track => _videos.GetValueOrDefault(track.VideoId)).OfType<IVideo>().ToArray();
+            if (videos.Length == 0)
+            {
+                _notice = "Couldn’t load any selected videos. Try again.";
+                return;
+            }
+            var destinations = Array.Empty<string>();
+            if (_saveToCollection)
+            {
+                await Library.LoadLibraryAsync();
+                token.ThrowIfCancellationRequested();
+                var collection = Library.Collections.FirstOrDefault(c => c.Name.Equals(Collection.Name, StringComparison.OrdinalIgnoreCase))
+                    ?? await Library.CreateCollectionAsync(Collection.Name, Array.Empty<string>());
+                destinations = new[] { collection.Id };
+            }
+            var added = await Downloads.EnqueueManyAsync(videos, destinations);
+            _notice = added == 0 ? "Available tracks are already saved or queued." : $"Added {SongCount(added)} to Downloads.";
+            if (videos.Length < tracks.Length) _notice += $" Couldn’t load {SongCount(tracks.Length - videos.Length)}.";
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception) { _notice = "Couldn’t finish adding this collection. Check Downloads and try again."; }
+        finally { _queueing = _downloadPreview = false; }
+    }
+
+    private void CloseDownload()
+    {
+        if (!_queueing) _downloadPreview = false;
+    }
+
+    public void Dispose()
+    {
+        _lifetime.Cancel();
+        _lifetime.Dispose();
+    }
+
     private static string SongCount(int count) => $"{count} {(count == 1 ? "song" : "songs")}";
 }

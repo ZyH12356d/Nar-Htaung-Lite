@@ -1,6 +1,7 @@
 @page "/login"
 @page "/register"
-@inject MusicPlayer.Services.SharingPrototypeService Sharing
+@using MusicPlayer.Services
+@inject SharingService Sharing
 @inject NavigationManager Navigation
 
 <PageTitle>@(Registering ? "Register" : "Sign in") · Nar Htaung Lite</PageTitle>
@@ -11,7 +12,10 @@
         <p class="eyebrow">A COLLECTION WORTH PASSING ON</p>
         <h1>@(Registering ? "Make it yours" : "Welcome back")<span class="accent-text">.</span></h1>
         <p class="page-description">@(Registering ? "Create an account to share collections and manage their codes." : "Sign in to create and manage your shared collections.")</p>
-        <p class="prototype-note"><AppIcon Name="info" Size="17" />UI prototype. Use sample details; no real account is created.</p>
+        @if (Sharing.IsPreview)
+        {
+            <p class="prototype-note"><AppIcon Name="info" Size="17" />Use sample details in this preview.</p>
+        }
         <form class="account-form" @onsubmit="Continue" @onsubmit:preventDefault="true">
             @if (Registering)
             {
@@ -24,7 +28,7 @@
                 <div><label class="field-label" for="account-confirm">Confirm password</label><input id="account-confirm" class="collection-name-input" type="password" autocomplete="new-password" required @bind="_confirm" @bind:event="oninput" /></div>
             }
             @if (_error.Length > 0) { <p class="notice notice-error" role="alert">@_error</p> }
-            <button class="button button-primary" type="submit">@(Registering ? "Create demo account" : "Sign in to demo")<AppIcon Name="arrow" Size="18" /></button>
+            <button class="button button-primary" type="submit" disabled="@_submitting">@(_submitting ? "Please wait…" : Registering ? "Create account" : "Sign in")<AppIcon Name="arrow" Size="18" /></button>
         </form>
         <p class="account-switch">@(Registering ? "Already have an account?" : "New here?") <a class="text-button" href="@SwitchPath">@(Registering ? "Sign in" : "Create account")</a></p>
     </div>
@@ -36,6 +40,7 @@
     [SupplyParameterFromQuery(Name = "collection")] public string? CollectionId { get; set; }
     private string _name = "", _email = "", _password = "", _confirm = "", _error = "";
     private bool? _previousMode;
+    private bool _submitting;
     private bool Registering => Navigation.ToBaseRelativePath(Navigation.Uri).Split('?')[0] == "register";
     private string Query => string.IsNullOrEmpty(CollectionId) ? "" : "?collection=" + Uri.EscapeDataString(CollectionId);
     private string ReturnPath => string.IsNullOrEmpty(CollectionId) ? "/sharing" : "/album?share=" + Uri.EscapeDataString(CollectionId);
@@ -46,14 +51,22 @@
         _previousMode = Registering;
         _password = _confirm = _error = "";
     }
-    private void Continue()
+    private async Task Continue()
     {
+        if (_submitting) return;
         _error = "";
         if (string.IsNullOrWhiteSpace(_email) || string.IsNullOrWhiteSpace(_password) || (Registering && string.IsNullOrWhiteSpace(_name)))
         { _error = "Fill in all the fields to continue."; return; }
         if (Registering && _password != _confirm) { _error = "The passwords don’t match."; return; }
-        Sharing.SignIn(_email, Registering ? _name : null);
-        _password = _confirm = "";
-        Navigation.NavigateTo(ReturnPath);
+        var origin = Navigation.Uri;
+        _submitting = true;
+        try
+        {
+            await Sharing.SignInAsync(_email.Trim(), _password, Registering ? _name : null);
+            _password = _confirm = "";
+            if (Navigation.Uri == origin) Navigation.NavigateTo(ReturnPath);
+        }
+        catch (SharingException ex) { _error = ex.Message; }
+        finally { _submitting = false; }
     }
 }

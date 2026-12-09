@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.23.0" />
+    <ProjectReference Include="../Nar-Htaung-Lite.Database/Nar-Htaung-Lite.Database.csproj" />
+    <ProjectReference Include="../Nar-Htaung-Lite.Models/Nar-Htaung-Lite.Models.csproj" />
+  </ItemGroup>
+</Project>

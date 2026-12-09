@@ -78,6 +78,12 @@
     </ItemGroup>
 
     <ItemGroup>
+        <ProjectReference Include="../Nar-Htaung-Lite.Models/Nar-Htaung-Lite.Models.csproj" />
+        <AssemblyMetadata Include="SharingAuthUrl" Value="$(SharingAuthUrl)" Condition="'$(SharingAuthUrl)' != ''" />
+        <AssemblyMetadata Include="SharingWorkerUrl" Value="$(SharingWorkerUrl)" Condition="'$(SharingWorkerUrl)' != ''" />
+    </ItemGroup>
+
+    <ItemGroup>
         <PackageReference Include="Microsoft.Maui.Controls" Version="$(MauiVersion)" />
         <PackageReference Include="Microsoft.AspNetCore.Components.WebView.Maui" Version="$(MauiVersion)" />
         <PackageReference Include="Microsoft.Extensions.Logging.Debug" Version="10.0.0" />

@@ -14,7 +14,7 @@ builder.Services.AddScoped<LocalMusicSyncService>();
 builder.Services.AddScoped<PlayerService>();
 builder.Services.AddScoped<DownloadService>();
 builder.Services.AddScoped<NavigationService>();
-builder.Services.AddScoped<SharingPrototypeService>();
+builder.Services.AddScoped<SharingService, SharingPrototypeService>();
 builder.Services.AddScoped(_ => new LyricsCache(Path.Combine(Path.GetTempPath(), "NarHtaungLite-LyricsPreview", Guid.NewGuid().ToString("N"))));
 builder.Services.AddScoped(_ => new LrclibClient(new HttpClient(new PreviewLyricsHandler()), "NarHtaungLite-UiPreview/1.0 (https://github.com/ZyH12356d/Nar-Htaung-Lite)"));
 builder.Services.AddScoped(sp => new LyricsService(sp.GetRequiredService<LrclibClient>(), sp.GetRequiredService<LyricsCache>()));

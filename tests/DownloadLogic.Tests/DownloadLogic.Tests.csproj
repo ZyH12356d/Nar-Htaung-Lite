@@ -10,7 +10,8 @@
     <Compile Include="../../MusicPlayer/Components/Pages/Search/Search.razor.cs" Link="Search.razor.cs" />
     <Compile Include="../../MusicPlayer/Components/Pages/Search/Search.Playlist.cs" Link="Search.Playlist.cs" />
     <Compile Include="../../MusicPlayer/Services/PlaylistReader.cs" Link="PlaylistReader.cs" />
-    <Compile Include="../../MusicPlayer/Services/SharingPrototypeService.cs" Link="SharingPrototypeService.cs" />
+    <Compile Include="../../MusicPlayer/Services/SharingService.cs" Link="SharingService.cs" />
+    <Compile Include="../../tools/UiPreview/SharingPrototypeService.cs" Link="SharingPrototypeService.cs" />
     <Compile Include="../../MusicPlayer/Services/DownloadFile.cs" Link="DownloadFile.cs" />
     <Compile Include="../../MusicPlayer/Services/AudioFilePaths.cs" Link="AudioFilePaths.cs" />
     <Compile Include="../../MusicPlayer/Services/DownloadRetryPolicy.cs" Link="DownloadRetryPolicy.cs" />

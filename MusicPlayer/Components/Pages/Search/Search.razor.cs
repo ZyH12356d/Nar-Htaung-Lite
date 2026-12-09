@@ -10,7 +10,7 @@ public partial class Search : IAsyncDisposable
     [Inject] public YoutubeClient Youtube { get; set; } = default!;
     [Inject] public HttpClient PlaylistHttp { get; set; } = default!;
     [Inject] public Services.LibraryService Library { get; set; } = default!;
-    [Inject] public SharingPrototypeService Sharing { get; set; } = default!;
+    [Inject] public SharingService Sharing { get; set; } = default!;
     private VideoSearchResult? _pendingDownload;
     private readonly HashSet<string> _downloadCollections = new();
     private const int PageSize = 15;
@@ -19,7 +19,7 @@ public partial class Search : IAsyncDisposable
     private bool isSearching, isLoadingMore, hasMore, _hasSearched;
     private string _error = string.Empty;
     private List<VideoSearchResult> results = new();
-    private PrototypeSharedCollection? _sharedCollection;
+    private SharedCollection? _sharedCollection;
     private SearchRequest? _search;
     private CancellationTokenSource? _debounce;
     private Task _cleanupTask = Task.CompletedTask;
@@ -62,20 +62,13 @@ public partial class Search : IAsyncDisposable
         ResetSearchState();
         if (!isSearching) return;
 
-        if (SharingPrototypeService.LooksLikeCode(searchQuery))
-        {
-            _sharedCollection = Sharing.Find(searchQuery);
-            if (_sharedCollection is null)
-                _error = "This collection code isn’t available. Check the code or ask the creator for a new one.";
-            isSearching = false;
-            return;
-        }
-
         var search = new SearchRequest();
         _search = search;
         try
         {
-            if (TryGetPlaylistId(searchQuery) is { } playlistId)
+            if (SharingService.LooksLikeCode(searchQuery))
+                await (search.FetchTask = FindSharedCollectionAsync(search, searchQuery));
+            else if (TryGetPlaylistId(searchQuery) is { } playlistId)
                 await (search.FetchTask = LoadPlaylistAsync(search, playlistId));
             else if (IsPlaylistLink(searchQuery))
                 _error = "This playlist link is incomplete or invalid. Copy the playlist’s share link from YouTube and try again.";
@@ -86,6 +79,7 @@ public partial class Search : IAsyncDisposable
             }
         }
         catch (OperationCanceledException) when (search.Cancellation.IsCancellationRequested) { }
+        catch (SharingException ex) { if (IsCurrent(search)) _error = ex.Message; }
         catch (Exception ex)
         {
             if (IsCurrent(search)) _error = IsPlaylistLink(searchQuery)
@@ -95,6 +89,15 @@ public partial class Search : IAsyncDisposable
                 : $"Search couldn’t finish. {ex.Message}";
         }
         finally { if (IsCurrent(search)) isSearching = false; }
+    }
+
+    private async Task FindSharedCollectionAsync(SearchRequest search, string code)
+    {
+        var collection = await Sharing.FindAsync(code, search.Cancellation.Token);
+        if (!IsCurrent(search)) return;
+        _sharedCollection = collection;
+        if (collection is null)
+            _error = "This collection code isn’t available. Check the code or ask the creator for a new one.";
     }
     private void ResetSearchState()
     {

@@ -17,7 +17,7 @@ This development-only host compiles the app's actual Razor screens and styleshee
 It uses local artwork and fixture services; it never downloads music or contacts YouTube.
 Nothing in this project is packaged in the Android app.
 
-Collection sharing is a UI prototype in the actual app screens. In the Collection tab,
+Collection sharing uses fixtures in the preview host. In the Collection tab,
 press and hold a collection or tap its three-dot button to open Share collection and
 Delete collection. An ordinary tap still opens the collection, and swiping scrolls the
 list. The share dialog uses the selected collection. The Shared tab (`/sharing`) opens
@@ -39,7 +39,8 @@ Paste `NHL-SAMPLE` into Search without signing in. Also test a created code in t
 same session after signing out, lower-case codes with surrounding spaces, and a
 deleted or unknown code. Each sample user sees their own management list. Check the
 guest download-preview dialog and 320/390 px widths in both themes. The preview
-simulates collection lookup and download. Worker/D1 and backend authentication are deferred.
+simulates collection lookup and download. For the app's Worker and local account API setup,
+see [Collection sharing](../../sharing-worker/README.md).
 
 `/preview/local-music` exercises the explicit Sync device music action, success and denied
 access notices, and the Music/Podcasts folder groups. The fixture has no native permission

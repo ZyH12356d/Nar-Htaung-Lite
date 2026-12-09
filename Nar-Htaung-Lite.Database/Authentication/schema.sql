@@ -1,0 +1,8 @@
+CREATE TABLE IF NOT EXISTS users (
+    id CHAR(32) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
+    email VARCHAR(254) COLLATE utf8mb4_bin NOT NULL,
+    display_name VARCHAR(60) NOT NULL,
+    password_hash VARCHAR(512) CHARACTER SET ascii NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY ux_users_email (email)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

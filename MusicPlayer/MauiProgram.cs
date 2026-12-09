@@ -1,3 +1,4 @@
+using System.Reflection;
 using Microsoft.Extensions.Logging;
 
 namespace MusicPlayer
@@ -33,7 +34,16 @@ namespace MusicPlayer
             builder.Services.AddSingleton<MusicPlayer.Services.NavigationService>();
             builder.Services.AddSingleton<MusicPlayer.Services.LibraryService>();
             builder.Services.AddSingleton<Services.LocalMusicSyncService>();
-            builder.Services.AddSingleton<Services.SharingPrototypeService>();
+            builder.Services.AddSingleton<Services.SharingService>(sp =>
+                new Services.RemoteSharingService(sp.GetRequiredKeyedService<HttpClient>("sharing"),
+#if ANDROID
+                    SharingUri("SharingAuthUrl") ?? new Uri("http://10.0.2.2:5085"),
+#else
+                    SharingUri("SharingAuthUrl") ?? new Uri("http://127.0.0.1:5085"),
+#endif
+                    SharingUri("SharingWorkerUrl")));
+            builder.Services.AddKeyedSingleton<HttpClient>("sharing", (_, _) =>
+                new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(20) });
             // Keep cancellable lyrics traffic off AndroidMessageHandler's native
             // disconnect path. This client is independent of YouTube and artwork.
             builder.Services.AddKeyedSingleton<HttpClient>("lyrics", (_, _) =>
@@ -64,5 +74,10 @@ namespace MusicPlayer
 
             return builder.Build();
         }
+
+        private static Uri? SharingUri(string key) =>
+            Uri.TryCreate(typeof(MauiProgram).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+                .FirstOrDefault(attribute => attribute.Key == key)?.Value, UriKind.Absolute, out var uri)
+                && uri.Scheme is "http" or "https" ? uri : null;
     }
 }

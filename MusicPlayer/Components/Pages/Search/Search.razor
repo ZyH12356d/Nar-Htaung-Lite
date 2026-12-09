@@ -11,7 +11,7 @@
     @if (!string.IsNullOrWhiteSpace(_playlistNotice)) { <div class="notice" role="status"><AppIcon Name="check" Size="20" /><span>@_playlistNotice</span></div> }
     @if (isSearching)
     {
-        <div class="loading-state" role="status"><span class="spinner"></span>@(MusicPlayer.Services.SharingPrototypeService.LooksLikeCode(searchQuery) ? "Finding shared collection…" : IsPlaylistLink(searchQuery) ? "Loading playlist…" : "Finding your music…") <button class="text-button" @onclick="ClearSearch">Cancel</button></div>
+        <div class="loading-state" role="status"><span class="spinner"></span>@(MusicPlayer.Services.SharingService.LooksLikeCode(searchQuery) ? "Finding shared collection…" : IsPlaylistLink(searchQuery) ? "Loading playlist…" : "Finding your music…") <button class="text-button" @onclick="ClearSearch">Cancel</button></div>
         <div class="skeleton-list" aria-hidden="true">@for (var i = 0; i < 4; i++) { <div class="skeleton-row"><span></span><div><i></i><i></i></div></div> }</div>
     }
     else if (_sharedCollection is { } shared)

@@ -81,10 +81,11 @@ public partial class Search : ComponentBase
         await using var test = new SearchCase(holdRequests: true);
         var page = test.Page;
         var sharing = page.Sharing;
-        sharing.SignIn("creator@example.com");
-        var tracks = new[] { new PrototypeSharedTrack("TEST0000000", "A song", "Artist") };
-        var created = sharing.Save(null, "collection", "First name", tracks);
-        var edited = sharing.Save(created.Code, "collection", "New name", tracks);
+        await sharing.SignInAsync("creator@example.com", "unused", null);
+        var tracks = new[] { new SharedTrack("TEST0000000", "A song", "Artist") };
+        var requestId = Guid.NewGuid().ToString("N");
+        var created = await sharing.SaveAsync(null, "collection", "First name", tracks, requestId);
+        var edited = await sharing.SaveAsync(created.Code, "collection", "New name", tracks, requestId);
         Check(created.Code == edited.Code, "Editing changed the collection code.");
         sharing.SignOut();
 
@@ -104,8 +105,8 @@ public partial class Search : ComponentBase
                 "Pasting a valid code did not show the edited collection for a signed-out user.");
             await page.ClearSearch();
             Check(page._sharedCollection is null, "Clearing Search left the shared collection visible.");
-            sharing.SignIn("creator@example.com");
-            sharing.Delete(created.Code);
+            await sharing.SignInAsync("creator@example.com", "unused", null);
+            await sharing.DeleteAsync(created.Code);
             sharing.SignOut();
             page.searchQuery = created.Code;
             await page.HandleSearch();

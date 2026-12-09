@@ -1,4 +1,8 @@
 <Solution>
+  <Project Path="Nar-Htaung-Lite-Backend/Nar-Htaung-Lite-Backend.csproj" />
+  <Project Path="Nar-Htaung-Lite.Database/Nar-Htaung-Lite.Database.csproj" />
+  <Project Path="Nar-Htaung-Lite.Domain/Nar-Htaung-Lite.Domain.csproj" />
+  <Project Path="Nar-Htaung-Lite.Models/Nar-Htaung-Lite.Models.csproj" />
   <Project Path="MusicPlayer/MusicPlayer.csproj">
     <Deploy />
   </Project>
