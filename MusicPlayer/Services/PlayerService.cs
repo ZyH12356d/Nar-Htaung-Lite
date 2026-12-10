@@ -20,6 +20,7 @@ public class PlayerService : INotifyPropertyChanged, IDisposable
     private Stream? _audioStream;
     private IReadOnlyList<Song> _playlist = Array.Empty<Song>();
     private Dictionary<string, int> _songIndex = new();
+    private readonly HashSet<string> _playedInShuffle = new();
     private Song? _currentSong;
     private bool _isPlaying, _isShuffle, _isRepeat, _isPlayerExpanded, _initialized, _disposed;
     private double _currentPosition, _duration, _resumePosition;
@@ -48,7 +49,7 @@ public class PlayerService : INotifyPropertyChanged, IDisposable
         : _library.Collections.FirstOrDefault(c => c.Id == ActiveCollectionId)?.Name ?? "Collection";
     public Song? CurrentSong { get => _currentSong; private set { _currentSong = value; OnPropertyChanged(); } }
     public bool IsPlaying { get => _isPlaying; private set { _isPlaying = value; OnPropertyChanged(); } }
-    public bool IsShuffle { get => _isShuffle; set { _isShuffle = value; OnPropertyChanged(); } }
+    public bool IsShuffle { get => _isShuffle; private set { _isShuffle = value; OnPropertyChanged(); } }
     public bool IsRepeat { get => _isRepeat; set { _isRepeat = value; OnPropertyChanged(); } }
     public bool IsPlayerExpanded { get => _isPlayerExpanded; set { _isPlayerExpanded = value; OnPropertyChanged(); } }
     public double CurrentPosition { get => _currentPosition; private set { _currentPosition = value; OnPropertyChanged(); } }
@@ -67,8 +68,7 @@ public class PlayerService : INotifyPropertyChanged, IDisposable
         {
             if (_disposed) return;
             var savedCollection = Preferences.Get("PlaybackCollectionId", "");
-            ActiveCollectionId = _library.Collections.Any(c => c.Id == savedCollection) ? savedCollection : null;
-            ReplaceQueue();
+            ReplaceQueue(savedCollection);
             var lastPath = Preferences.Get("LastSongPath", "");
             CurrentSong = _playlist.FirstOrDefault(s => s.FilePath == lastPath);
             _resumePosition = CurrentSong is null ? 0 : Math.Max(0, Preferences.Get("LastSongPosition", 0.0));
@@ -85,16 +85,15 @@ public class PlayerService : INotifyPropertyChanged, IDisposable
 
     public Task SelectCollectionAsync(string? collectionId) => RunAsync(() =>
     {
-        ActiveCollectionId = collectionId;
-        ReplaceQueue();
+        ReplaceQueue(collectionId);
         ReconcileCurrentSong(selectFirst: true);
     });
 
     public Task PlayFromCollectionAsync(string? collectionId, Song? song = null, bool shuffle = false) => RunAsync(() =>
     {
-        ActiveCollectionId = collectionId;
+        _playedInShuffle.Clear();
         IsShuffle = shuffle;
-        ReplaceQueue();
+        ReplaceQueue(collectionId);
         var selected = song is not null ? FindMember(song.FilePath)
             : _playlist.Count == 0 ? null : _playlist[shuffle ? Random.Shared.Next(_playlist.Count) : 0];
         if (selected is null) { ReconcileCurrentSong(selectFirst: true); return; }
@@ -104,7 +103,7 @@ public class PlayerService : INotifyPropertyChanged, IDisposable
     private void LibraryChanged() => MainThread.BeginInvokeOnMainThread(() =>
     {
         if (!_initialized || _disposed) return;
-        ReplaceQueue();
+        ReplaceQueue(ActiveCollectionId);
         ReconcileCurrentSong(selectFirst: false);
     });
 
@@ -117,13 +116,16 @@ public class PlayerService : INotifyPropertyChanged, IDisposable
 
     private Song? FindMember(string? path) => path is not null && _songIndex.TryGetValue(path, out var index) ? _playlist[index] : null;
 
-    private void ReplaceQueue()
+    private void ReplaceQueue(string? collectionId)
     {
-        if (ActiveCollectionId is not null && !_library.Collections.Any(c => c.Id == ActiveCollectionId))
-            ActiveCollectionId = null;
+        if (collectionId is not null && !_library.Collections.Any(c => c.Id == collectionId))
+            collectionId = null;
+        if (collectionId != ActiveCollectionId) _playedInShuffle.Clear();
+        ActiveCollectionId = collectionId;
         _playlist = Array.AsReadOnly(_library.GetCollectionSongs(ActiveCollectionId)
             .DistinctBy(s => s.FilePath).ToArray());
         _songIndex = _playlist.Select((song, index) => (song, index)).ToDictionary(x => x.song.FilePath, x => x.index);
+        _playedInShuffle.RemoveWhere(path => !_songIndex.ContainsKey(path));
         Preferences.Set("PlaybackCollectionId", ActiveCollectionId ?? "");
         OnPropertyChanged(nameof(Playlist));
         OnPropertyChanged(nameof(ActiveCollectionId));
@@ -141,7 +143,7 @@ public class PlayerService : INotifyPropertyChanged, IDisposable
         if (CurrentSong is null && !selectFirst) return;
         var continuePlaying = IsPlaying;
         var next = _playlist.FirstOrDefault();
-        if (next is not null && continuePlaying) PlayCore(next);
+        if (next is not null && continuePlaying) NextCore();
         else
         {
             StopNativePlayer();
@@ -175,6 +177,7 @@ public class PlayerService : INotifyPropertyChanged, IDisposable
         try
         {
             // Drop the previous source even if the new file cannot be opened or decoded.
+            if (IsShuffle) _playedInShuffle.Add(song.FilePath);
             CurrentSong = song;
             Duration = CurrentPosition = _resumePosition = 0;
             Preferences.Set("LastSongPath", song.FilePath);
@@ -329,6 +332,13 @@ public class PlayerService : INotifyPropertyChanged, IDisposable
         _notificationService.Clear();
     });
 
+    public Task ToggleShuffle() => RunAsync(() =>
+    {
+        _playedInShuffle.Clear();
+        IsShuffle = !IsShuffle;
+        if (IsShuffle && CurrentSong is { } song) _playedInShuffle.Add(song.FilePath);
+    });
+
     public Task TogglePlayPause() => RunAsync(TogglePlayPauseCore);
     public Task HandleMediaActionAsync(string? action) => action switch
     {
@@ -385,9 +395,11 @@ public class PlayerService : INotifyPropertyChanged, IDisposable
         var index = CurrentSong is not null && _songIndex.TryGetValue(CurrentSong.FilePath, out var current) ? current : -1;
         if (IsShuffle && _playlist.Count > 1)
         {
-            var choice = Random.Shared.Next(_playlist.Count - (index >= 0 ? 1 : 0));
-            if (index >= 0 && choice >= index) choice++;
-            PlayCore(_playlist[choice]);
+            if (index >= 0) _playedInShuffle.Add(_playlist[index].FilePath);
+            if (_playedInShuffle.Count == _playlist.Count) _playedInShuffle.Clear();
+            // Keep the last song eligible in the new pass, but never start with it.
+            var choices = _playlist.Where((song, position) => position != index && !_playedInShuffle.Contains(song.FilePath)).ToArray();
+            PlayCore(choices[Random.Shared.Next(choices.Length)]);
         }
         else PlayCore(_playlist[(index + 1) % _playlist.Count]);
     }

@@ -135,6 +135,7 @@ public class PlayerService : INotifyPropertyChanged, IDisposable
         return Task.CompletedTask;
     }
     public Task TogglePlayPause() { if (CurrentSong is not null) IsPlaying = !IsPlaying; return Task.CompletedTask; }
+    public Task ToggleShuffle() { IsShuffle = !IsShuffle; return Task.CompletedTask; }
     public Task PlayNext()
     {
         if (Playlist.Count == 0) return Task.CompletedTask;

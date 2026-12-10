@@ -134,6 +134,50 @@ internal static class PlaybackRegression
         Check(test.Player.Playlist.Count == test.Songs.Count && test.Player.CurrentSong is not null, "Home shuffle failed to select all downloads.");
     }
 
+    public static async Task ShuffleCyclesAsync()
+    {
+        await using var test = await Fixture.CreateAsync();
+        var player = test.Player;
+        await player.PlayFromCollectionAsync(null, test.Songs[0]);
+        await player.ToggleShuffle();
+
+        for (var pass = 0; pass < 8; pass++)
+        {
+            var played = new HashSet<string> { player.CurrentSong!.FilePath };
+            for (var i = 1; i < player.Playlist.Count; i++)
+            {
+                if (i == 2) await player.HandleTrackEnded();
+                else if (i == 3) await player.HandleMediaActionAsync(MediaPlaybackActions.Next);
+                else await player.PlayNext();
+                Check(played.Add(player.CurrentSong!.FilePath), "Shuffle repeated a song before reaching every track in the queue.");
+            }
+            Check(played.SetEquals(test.Songs.Select(song => song.FilePath)), "Shuffle missed a track in its pass through the queue.");
+            var last = player.CurrentSong!.FilePath;
+            await player.PlayNext();
+            Check(player.CurrentSong?.FilePath != last, "Starting a fresh shuffle pass immediately repeated the last track.");
+        }
+    }
+
+    public static async Task ShuffleQueueEditAsync()
+    {
+        await using var test = await Fixture.CreateAsync();
+        var player = test.Player;
+        await player.PlayFromCollectionAsync(test.First.Id, test.Songs[1], shuffle: true);
+        await player.PlayNext();
+        Check(player.CurrentSong?.FilePath == test.Songs[3].FilePath, "Shuffle skipped the only unplayed song.");
+
+        var added = new[] { test.Songs[0].FilePath, test.Songs[2].FilePath };
+        await test.Library.AddSongsToCollectionAsync(test.First.Id, added);
+        await test.Library.CreateCollectionAsync("Unrelated", new[] { test.Songs[4].FilePath });
+        await player.PlayNext();
+        var afterEdit = player.CurrentSong!.FilePath;
+        Check(added.Contains(afterEdit), "Editing the library reset shuffle progress for the active collection.");
+
+        await test.Library.RemoveSongFromCollectionAsync(test.First.Id, afterEdit);
+        Check(player.IsPlaying && player.CurrentSong?.FilePath == added.Single(path => path != afterEdit),
+            "Removing the current song caused shuffle to repeat a track before playing the remaining song.");
+    }
+
     public static async Task NativeFailureAsync()
     {
         await using var test = await Fixture.CreateAsync();

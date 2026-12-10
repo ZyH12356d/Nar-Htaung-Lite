@@ -16,7 +16,7 @@
             @if (!string.IsNullOrEmpty(Player.PlaybackError)) { <p class="notice notice-error" role="alert">@Player.PlaybackError</p> }
             <ProgressBar Active="@(!_lyricsExpanded)" />
             <div class="playback-controls">
-                <button class="icon-button mode-button @(Player.IsShuffle ? "active" : "")" @onclick="() => Player.IsShuffle = !Player.IsShuffle" aria-label="Shuffle" aria-pressed="@Player.IsShuffle"><AppIcon Name="shuffle" Size="22" /><i></i></button>
+                <button class="icon-button mode-button @(Player.IsShuffle ? "active" : "")" @onclick="Player.ToggleShuffle" aria-label="Shuffle" aria-pressed="@Player.IsShuffle"><AppIcon Name="shuffle" Size="22" /><i></i></button>
                 <button class="icon-button skip-button" @onclick="Player.PlayPrevious" aria-label="Previous track"><AppIcon Name="previous" Size="28" /></button>
                 <button class="player-play-button" @onclick="Player.TogglePlayPause" aria-label="@(Player.IsPlaying ? "Pause" : "Play")"><AppIcon Name="@(Player.IsPlaying ? "pause" : "play")" Size="31" /></button>
                 <button class="icon-button skip-button" @onclick="Player.PlayNext" aria-label="Next track"><AppIcon Name="next" Size="28" /></button>
