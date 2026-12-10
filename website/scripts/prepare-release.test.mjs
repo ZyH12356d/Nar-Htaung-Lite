@@ -60,6 +60,18 @@ test('Vercel builds from the configured public APK URL without an environment ov
   await assert.rejects(access(join(root, 'public/downloads')), { code: 'ENOENT' });
 });
 
+test('the public release manifest carries Android build and Windows release metadata', async t => {
+  const windows = { version: '2.0.0.1', downloadUrl: 'https://example.com/music-windows.zip' };
+  const root = await fixture(t, { versionCode: 45, downloadUrl: 'https://example.com/music.apk', windows });
+  await prepareRelease({ root, env: { VERCEL: '1' } });
+  const manifest = JSON.parse(await readFile(join(root, 'public/release.json'), 'utf8'));
+  assert.equal(manifest.versionCode, 45);
+  assert.deepEqual(manifest.windows, windows);
+  const overridden = await prepareRelease({ root, env: { VERCEL: '1', APP_VERSION: '2.0' } });
+  assert.equal(overridden.versionCode, undefined);
+  assert.deepEqual(overridden.windows, windows);
+});
+
 test('Vercel fails clearly without a public APK URL instead of publishing a broken button', async t => {
   const root = await fixture(t);
   await mkdir(join(root, 'src/app'), { recursive: true });

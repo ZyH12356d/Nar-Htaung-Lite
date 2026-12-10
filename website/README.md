@@ -35,6 +35,8 @@ Upload the new signed APK as a GitHub Release asset, then update `release.config
 
 Use the same Android signing key for future app updates. A separate public releases repository lets the app source remain in its existing repository.
 
+The app reads `/release.json` on startup. A newer release shows an update popup that opens the download page. Publish the installer first, then deploy the website with the matching release metadata.
+
 ## Local development (optional)
 
 Requires Node.js 24.15 or newer in the Node 24 release line and npm.
@@ -55,6 +57,8 @@ Edit `release.config.json` when the app version or Android requirements change. 
 - `fileName`: preferred download filename.
 - `fileSizeBytes` and `sha256`: metadata for the published APK. Update them together with the release URL.
 - `version`, `channel`, `minimumAndroidVersion`, and `architecture`: must describe the published APK.
+- `versionCode` is optional. Set it to the APK's Android version code to support update checks when the display version stays the same. If `APP_VERSION` overrides the configured version, the build publishes only the overridden display version for Android comparisons.
+- `windows` is optional. Give it the published Windows `version` and installer `downloadUrl` when a Windows release is ready. The same build publishes that version in `/release.json` and adds its download link to the page.
 
 Optional environment overrides:
 

@@ -28,9 +28,16 @@
         <h1>Your music.<br /><span>Your moment.</span></h1>
         <p class="hero-description">The songs already on your phone.<br class="desktop-break" /> The playlists you want to keep.<br />Bring them together with Nar Htaung Lite.</p>
         <div class="hero-actions">
-          <a class="button button-primary" [href]="release.downloadUrl" [download]="release.fileName">
-            <app-icon name="download" /> Download for Android <app-icon class="button-arrow" name="arrow" />
-          </a>
+          <div class="hero-downloads">
+            <a class="button button-primary" [href]="release.downloadUrl" [download]="release.fileName">
+              <app-icon name="android" /> Download for Android
+            </a>
+            @if (windowsRelease; as windows) {
+              <a class="button button-outline" [href]="windows.downloadUrl">
+                <app-icon name="monitor" /> Download for Windows
+              </a>
+            }
+          </div>
           <a class="quiet-link" href="#inside">Meet your next music player <span>↘</span></a>
         </div>
         <p class="release-line"><app-icon name="android" /> Android {{ release.minimumAndroidVersion }}+ <span>·</span> {{ release.architecture }} <span>·</span> {{ release.channel }} v{{ release.version }}</p>
@@ -108,19 +115,39 @@
   <section id="download" class="download-section section-pad">
     <div class="shell">
       <div class="download-heading"><p class="eyebrow"><span class="status-dot"></span> READY WHEN YOU ARE</p><h2>Your next favorite<br /><span>little app.</span></h2><p>A few taps now. A soundtrack for later.</p></div>
-      <div class="download-layout">
-        <div class="download-card">
-          <div class="download-app"><img src="images/brand-mark.svg" alt="" width="68" height="68" /><div><h3>Nar Htaung Lite</h3><span>Your offline soundtrack.</span></div><span class="beta-tag">{{ release.channel }}</span></div>
+      <div class="download-layout" [class.has-windows]="windowsRelease">
+        <article class="download-card" aria-labelledby="download-android-title">
+          <div class="download-app">
+            <span class="platform-icon"><app-icon name="android" /></span>
+            <div><h3 id="download-android-title">Android</h3><span>APK installer</span></div>
+            <span class="beta-tag">{{ release.channel }}</span>
+          </div>
           <div class="download-specs"><span>VERSION<strong>{{ release.version }}</strong></span><span>FOR ANDROID<strong>{{ release.minimumAndroidVersion }}+ · {{ release.architecture }}</strong></span>@if (fileSize) { <span>DOWNLOAD<strong>{{ fileSize }}</strong></span> }</div>
           <a class="button button-primary download-main" [href]="release.downloadUrl" [download]="release.fileName"><app-icon name="download" /> Download Android APK <app-icon class="button-arrow" name="arrow" /></a>
-          <p class="download-hint"><app-icon name="check" /> Direct APK download</p>
+          <div class="install-guide"><h4>Install on Android</h4><p>Open the downloaded APK and follow Android’s prompts. If asked, allow installations from the browser you used to download it.</p></div>
           <details class="release-notes"><summary>What's in version {{ release.version }} <app-icon name="chevron" /></summary><ul>@for (feature of releaseHighlights; track feature.title) { <li>{{ feature.title }}.</li> }</ul></details>
-        </div>
-        <ol class="install-steps" aria-label="How to install">
-          <li><span class="step-number">01</span><div><h3>Make a little space.</h3><p>Tap the download button to save the Android APK to your phone.</p></div></li>
-          <li><span class="step-number">02</span><div><h3>Let your phone guide you.</h3><p>Open the downloaded file and follow Android's installation prompts. Allow installation from your browser if asked.</p></div></li>
-          <li><span class="step-number">03</span><div><h3>Bring your music along.</h3><p>Tap Sync device music to add songs already on your phone, or search for a track or playlist to download.</p></div></li>
-        </ol>
+        </article>
+        @if (windowsRelease; as windows) {
+          <article class="download-card" aria-labelledby="download-windows-title">
+            <div class="download-app">
+              <span class="platform-icon"><app-icon name="monitor" /></span>
+              <div><h3 id="download-windows-title">Windows</h3><span>Desktop installer</span></div>
+            </div>
+            <div class="download-specs"><span>VERSION<strong>{{ windows.version }}</strong></span>@if (windowsIsX64) { <span>FOR WINDOWS<strong>x64</strong></span> }<span>FORMAT<strong>{{ windowsFormat }}</strong></span></div>
+            <a class="button button-outline download-main" [href]="windows.downloadUrl"><app-icon name="download" /> Download Windows {{ windowsFormat }} <app-icon class="button-arrow" name="arrow" /></a>
+            <div class="install-guide">
+              <h4>Install on Windows</h4>
+              @if (windowsFormat === 'MSIX' || windowsFormat === 'MSIXBUNDLE') {
+                <p>Open the downloaded package in Windows App Installer and choose Install.</p>
+                <p>Windows must trust the signing certificate before installation.</p>
+              } @else if (windowsFormat === 'ZIP') {
+                <p>Extract the ZIP and open MusicPlayer.exe from the extracted folder.</p>
+              } @else {
+                <p>Open the downloaded installer and follow the prompts.</p>
+              }
+            </div>
+          </article>
+        }
       </div>
     </div>
   </section>
@@ -129,7 +156,7 @@
     <div class="shell faq-grid"><div><p class="eyebrow">GOOD TO KNOW</p><h2>A few notes<br /><span>before you play.</span></h2></div><div class="faq-list">@for (faq of faqs; track faq.question) { <details><summary>{{ faq.question }}<app-icon name="chevron" /></summary><p>{{ faq.answer }}</p></details> }</div></div>
   </section>
 
-  <section class="closing-section"><div class="shell closing-inner"><div><span class="eyebrow">TAKE YOUR SOUNDTRACK WITH YOU</span><h2>Good company.<br />Wherever you go.</h2></div><a class="button button-dark" [href]="release.downloadUrl" [download]="release.fileName"><app-icon name="download" /> Get Nar Htaung Lite <app-icon name="arrow" /></a><span class="closing-flower" aria-hidden="true">✳</span></div></section>
+  <section class="closing-section"><div class="shell closing-inner"><div><span class="eyebrow">TAKE YOUR SOUNDTRACK WITH YOU</span><h2>Good company.<br />Wherever you go.</h2></div><a class="button button-dark" href="#download"><app-icon name="download" /> Choose your download <app-icon name="arrow" /></a><span class="closing-flower" aria-hidden="true">✳</span></div></section>
 </main>
 
 <footer class="site-footer"><div class="shell footer-inner"><a class="brand" href="#" aria-label="Nar Htaung Lite home"><img src="images/brand-mark.svg" width="36" height="36" alt="" /><span>Nar Htaung <span class="lite">LITE</span></span></a><p>For the moments in between.</p><div><button type="button" (click)="openPrivacy()">Privacy notes</button><span>© 2026 Nar Htaung Lite</span></div></div></footer>

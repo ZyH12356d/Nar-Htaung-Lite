@@ -10,6 +10,10 @@ import { release } from './release.generated';
 })
 export class App {
   protected readonly release = release;
+  protected readonly windowsRelease: { version: string; downloadUrl: string } | null = release.windows;
+  private readonly windowsPackagePath = this.windowsRelease ? new URL(this.windowsRelease.downloadUrl).pathname : '';
+  protected readonly windowsFormat = this.windowsPackagePath.split('.').pop()?.toUpperCase();
+  protected readonly windowsIsX64 = /[-_.]x64\./i.test(this.windowsPackagePath);
   protected readonly fileSize = release.fileSizeBytes ? (release.fileSizeBytes / 1_000_000).toFixed(1) + ' MB' : null;
   protected readonly menuOpen = signal(false);
   protected readonly selectedScreen = signal(0);
@@ -45,7 +49,7 @@ export class App {
     { question: 'Will folder groups move or delete my original files?', answer: 'No. Folder groups are lists inside the app. Downloads added to them stay in app storage. Removing a synced song from the library leaves its original file in place; Sync can find it again. Deleting an app download does delete that app-owned audio file.' },
     { question: 'Can I download a whole playlist?', answer: 'Paste a YouTube or YouTube Music playlist share link into Search. Preview the tracks, select what you want, and optionally add them to a collection. Already saved video IDs are reused. YouTube Mix links show a snapshot of up to 50 tracks.' },
     { question: 'Will every song have synced lyrics?', answer: 'Lyrics depend on availability from LRCLIB. The app can show synced or plain lyrics, let you choose a match, and adjust timing for an intro. Once saved, those lyrics are available offline.' },
-    { question: 'Which phones can run it?', answer: 'This download is for ARM64 (64-bit) Android phones running Android ' + release.minimumAndroidVersion + ' or later. An iPhone download is not available yet.' },
+    { question: 'Which devices can run it?', answer: 'This APK supports ' + release.architecture + ' devices running Android ' + release.minimumAndroidVersion + ' or later. An iPhone download is not available yet.' },
     { question: 'What is an APK, and how do I install it?', answer: 'An APK is the installation file for an Android app. Download it, open it from your browser or Downloads folder, and follow Android’s installation prompts. Android may ask you to allow installation from the browser you used.' },
     { question: 'Can I keep my downloads when updating?', answer: 'Install the new APK as an update to the existing app, using the same signing key. Keep the app installed and do not clear its storage. Android must accept it as an update for the existing private library to remain available.' },
     { question: 'Do I need an account?', answer: 'No account is needed. Music-library records, collections, and saved lyric choices are stored on your device.' },
