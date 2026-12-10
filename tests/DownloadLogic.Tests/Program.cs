@@ -76,6 +76,7 @@ var tests = new (string Name, Func<Task> Run)[]
     ("Download notifications reflect progress and safely dispatch pause/resume/cancel", DownloadControlRegression.NotificationActionsAsync),
     ("YoutubeExplode resumes the saved byte range and startup removes only owned partial files", DownloadControlRegression.YoutubeRangeResumeAsync),
     ("Rejected video/WebM formats cannot block the highest-quality M4A audio or its resume", AudioAccessRegression.UnusedFormatsAsync),
+    ("Cipher failures recover with the highest available direct M4A from YouTube", AudioAccessRegression.CipherFallbackAsync),
     ("Actual YouTube access denials identify the phase without retries or exposing signed URLs", AudioAccessRegression.RealDenialAsync),
     ("Audio resolution preserves unavailable responses and cancellation", AudioAccessRegression.UnavailableAndCancellationAsync),
     ("Artwork falls back after a missing high-resolution image", ArtworkRegression.FallbackAsync),

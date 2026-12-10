@@ -1,6 +1,9 @@
 using System.Net;
 using System.Text;
 using System.Text.Json.Nodes;
+using YoutubeExplode;
+using YoutubeExplode.Exceptions;
+using YoutubeExplode.Videos.Streams;
 
 namespace MusicPlayer.Services;
 
@@ -8,6 +11,29 @@ namespace MusicPlayer.Services;
 // Unused video/WebM formats must not make an M4A download fail their CDN access checks.
 internal sealed class YoutubeAudioHttpHandler(HttpMessageHandler innerHandler) : DelegatingHandler(innerHandler)
 {
+    private static readonly AsyncLocal<bool> DirectAudioOnly = new();
+
+    internal static bool IsCipherManifestFailure(Exception error) =>
+        error is YoutubeExplodeException { Message: "Failed to extract the cipher manifest." };
+
+    internal static async ValueTask<StreamManifest> GetAudioManifestAsync(
+        YoutubeClient youtube, string videoId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await youtube.Videos.Streams.GetManifestAsync(videoId, cancellationToken);
+        }
+        catch (YoutubeExplodeException ex) when (IsCipherManifestFailure(ex))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            // Scope the fallback to this lookup so the shared handler can serve other requests normally.
+            var previous = DirectAudioOnly.Value;
+            DirectAudioOnly.Value = true;
+            try { return await youtube.Videos.Streams.GetManifestAsync(videoId, cancellationToken); }
+            finally { DirectAudioOnly.Value = previous; }
+        }
+    }
+
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         var response = await base.SendAsync(request, cancellationToken);
@@ -38,12 +64,15 @@ internal sealed class YoutubeAudioHttpHandler(HttpMessageHandler innerHandler) :
                 if (data[field] is not JsonArray formats) continue;
                 for (var i = formats.Count - 1; i >= 0; i--)
                 {
-                    var mime = formats[i]?["mimeType"]?.GetValue<string>();
-                    if (mime?.Split(';', 2)[0].Trim().Equals("audio/mp4", StringComparison.OrdinalIgnoreCase) != true)
+                    var format = formats[i];
+                    var mime = format?["mimeType"]?.GetValue<string>();
+                    if (mime?.Split(';', 2)[0].Trim().Equals("audio/mp4", StringComparison.OrdinalIgnoreCase) != true ||
+                        (DirectAudioOnly.Value && (format?["signatureCipher"] is not null || format?["cipher"] is not null ||
+                            string.IsNullOrWhiteSpace(format?["url"]?.GetValue<string>()))))
                         formats.RemoveAt(i);
                 }
             }
-            // Keep every original M4A bitrate so the existing quality policy still chooses the best.
+            // Keep the original M4A bitrates so the existing quality policy still chooses the best available.
             var root = data.Root;
             var replacement = new StringContent(root.ToJsonString(), Encoding.UTF8, "application/json");
             response.Content.Dispose();

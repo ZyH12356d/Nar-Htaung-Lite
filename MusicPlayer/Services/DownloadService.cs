@@ -306,6 +306,8 @@ namespace MusicPlayer.Services
                         $"YouTube is limiting requests (HTTP 429). Wait before trying again. {ex.Message}",
                     HttpRequestException { StatusCode: HttpStatusCode.Forbidden } =>
                         $"Access denied (HTTP 403). {ex.Message}",
+                    _ when YoutubeAudioHttpHandler.IsCipherManifestFailure(ex) =>
+                        "YouTube didn't provide an audio stream this app could open. Try another upload of the song.",
                     _ => ex.Message
                 };
                 await MainThread.InvokeOnMainThreadAsync(() =>
@@ -356,7 +358,7 @@ namespace MusicPlayer.Services
 
         private async Task<DownloadSource> OpenSourceAsync(string videoId, CancellationToken cancellationToken)
         {
-            var manifest = await _youtube.Videos.Streams.GetManifestAsync(videoId, cancellationToken);
+            var manifest = await YoutubeAudioHttpHandler.GetAudioManifestAsync(_youtube, videoId, cancellationToken);
             var info = AudioDownloadPolicy.Select(manifest.GetAudioOnlyStreams());
             var itag = new Uri(info.Url).Query.TrimStart('?').Split('&').FirstOrDefault(p => p.StartsWith("itag=")) ?? string.Empty;
             var identity = $"{itag}|{info.Container.Name}|{info.AudioCodec}|{info.Bitrate.BitsPerSecond}|{info.Size.Bytes}";

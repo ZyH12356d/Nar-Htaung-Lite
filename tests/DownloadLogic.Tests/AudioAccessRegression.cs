@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using MusicPlayer.Services;
 using YoutubeExplode;
+using YoutubeExplode.Exceptions;
 
 internal static class AudioAccessRegression
 {
@@ -51,7 +52,7 @@ internal static class AudioAccessRegression
         try
         {
             await DownloadRetryPolicy.ExecuteAsync(async () =>
-                await youtube.Videos.Streams.GetManifestAsync(VideoId), (_, _, _) =>
+                await YoutubeAudioHttpHandler.GetAudioManifestAsync(youtube, VideoId, default), (_, _, _) =>
                 throw new Exception("Access denial was retried."));
             throw new Exception("A denied audio stream was accepted.");
         }
@@ -68,7 +69,7 @@ internal static class AudioAccessRegression
         using var metadataYoutube = new YoutubeClient(metadataHttp);
         try
         {
-            await metadataYoutube.Videos.Streams.GetManifestAsync(VideoId);
+            await YoutubeAudioHttpHandler.GetAudioManifestAsync(metadataYoutube, VideoId, default);
             throw new Exception("A denied player request was accepted.");
         }
         catch (YoutubeAccessDeniedException ex)
@@ -76,6 +77,37 @@ internal static class AudioAccessRegression
             Check(ex.Message.Contains("player request (HTTP 403)"), "A player rejection was mislabeled as an audio rejection.");
         }
         Check(metadata.PlayerRequests == 1, "The same denied player request was sent repeatedly.");
+    }
+
+    public static async Task CipherFallbackAsync()
+    {
+        using var transport = new AudioHandler { CipherFormat = true };
+        using var http = new HttpClient(new YoutubeAudioHttpHandler(transport));
+        using var youtube = new YoutubeClient(http);
+        try
+        {
+            await youtube.Videos.Streams.GetManifestAsync(VideoId);
+            throw new Exception("The fixture did not reproduce the cipher manifest error.");
+        }
+        catch (YoutubeExplodeException ex) when (ex.Message == "Failed to extract the cipher manifest.") { }
+
+        var manifest = await YoutubeAudioHttpHandler.GetAudioManifestAsync(youtube, VideoId, default);
+        var selected = AudioDownloadPolicy.Select(manifest.GetAudioOnlyStreams());
+        Check(selected.Bitrate.BitsPerSecond == 256_000 && selected.Url.Contains("itag=141"),
+            "The fallback did not keep the highest original bitrate among direct M4A streams.");
+        Check(transport.PlayerRequests == 3 && transport.CipherScriptRequests == 2 && !transport.RequestedItags.Contains("142"),
+            "The fallback retried an encrypted format or repeated the manifest lookup.");
+        await using var source = await youtube.Videos.Streams.GetAsync(selected);
+        using var output = new MemoryStream();
+        await source.CopyToAsync(output);
+        Check(output.ToArray().SequenceEqual(transport.Bytes), "The fallback changed the original audio payload.");
+
+        try
+        {
+            await youtube.Videos.Streams.GetManifestAsync(VideoId);
+            throw new Exception("The fallback leaked direct-only mode into the next lookup.");
+        }
+        catch (YoutubeExplodeException ex) when (ex.Message == "Failed to extract the cipher manifest.") { }
     }
 
     public static async Task UnavailableAndCancellationAsync()
@@ -103,8 +135,10 @@ internal static class AudioAccessRegression
         public byte[] Bytes { get; } = Enumerable.Range(0, 2048).Select(i => (byte)i).ToArray();
         public List<string> RequestedItags { get; } = new();
         public int PlayerRequests { get; private set; }
+        public int CipherScriptRequests { get; private set; }
         public bool DenyAudio { get; init; }
         public bool DenyPlayer { get; init; }
+        public bool CipherFormat { get; init; }
         public string? PlayerResponse { get; init; }
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
@@ -115,10 +149,30 @@ internal static class AudioAccessRegression
                 blob[13] = "test-visitor";
                 return Json(JsonSerializer.Serialize(new object[] { new object?[] { null, null, new object[] { new object[] { blob } } } }));
             }
+            if (request.RequestUri.AbsolutePath == "/iframe_api")
+                return Json("/s/player/1234abcd/www-widgetapi.js");
+            if (request.RequestUri.AbsolutePath.EndsWith("/base.js", StringComparison.Ordinal))
+            {
+                CipherScriptRequests++;
+                return Json("/* Unsupported player script format */");
+            }
             if (request.RequestUri.AbsolutePath == "/youtubei/v1/player")
             {
                 PlayerRequests++;
                 if (DenyPlayer) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden));
+                List<object> audioFormats =
+                [
+                    Format(251, "audio/webm; codecs=\"opus\"", 256_000),
+                    Format(139, "audio/mp4; codecs=\"mp4a.40.2\"", 48_000),
+                    Format(141, "audio/mp4; codecs=\"mp4a.40.2\"", 256_000),
+                    Format(140, "audio/mp4; codecs=\"mp4a.40.2\"", 128_000)
+                ];
+                if (CipherFormat) audioFormats.Add(new
+                {
+                    itag = 142, mimeType = "audio/mp4; codecs=\"mp4a.40.2\"", bitrate = 320_000,
+                    contentLength = Bytes.Length.ToString(),
+                    signatureCipher = "s=fixture&sp=sig&url=" + Uri.EscapeDataString("https://media.googlevideo.com/videoplayback?itag=142")
+                });
                 return Json(PlayerResponse ?? JsonSerializer.Serialize(new
                 {
                     playabilityStatus = new { status = "OK" },
@@ -126,13 +180,7 @@ internal static class AudioAccessRegression
                     streamingData = new
                     {
                         formats = new[] { Format(137, "video/mp4; codecs=\"avc1.640028\"", 1_000_000) },
-                        adaptiveFormats = new[]
-                        {
-                            Format(251, "audio/webm; codecs=\"opus\"", 256_000),
-                            Format(139, "audio/mp4; codecs=\"mp4a.40.2\"", 48_000),
-                            Format(141, "audio/mp4; codecs=\"mp4a.40.2\"", 256_000),
-                            Format(140, "audio/mp4; codecs=\"mp4a.40.2\"", 128_000)
-                        }
+                        adaptiveFormats = audioFormats
                     }
                 }));
             }
