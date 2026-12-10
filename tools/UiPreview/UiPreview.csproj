@@ -19,6 +19,7 @@
     <Compile Include="../../MusicPlayer/Services/LrcParser.cs" Link="Services/LrcParser.cs" />
     <Compile Include="../../MusicPlayer/Services/LrclibClient.cs" Link="Services/LrclibClient.cs" />
     <Compile Include="../../MusicPlayer/Services/PlaylistReader.cs" Link="Services/PlaylistReader.cs" />
+    <Compile Include="../../MusicPlayer/Services/DiscoveryService.cs" Link="Services/DiscoveryService.cs" />
     <PackageReference Include="YoutubeExplode" Version="6.6.2" />
   </ItemGroup>
 </Project>

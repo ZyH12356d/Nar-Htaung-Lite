@@ -10,4 +10,5 @@ public interface ITrackAudioPlayer : IDisposable
     void Pause();
     void Stop();
     void Seek(double seconds);
+    void SetVolume(double level);
 }

@@ -9,10 +9,12 @@ namespace MusicPlayer.Services;
 
 public class PlayerService : INotifyPropertyChanged, IDisposable
 {
+    private const double DuckedVolume = 0.2;
     private readonly IAudioManager _audioManager;
     private readonly IMediaNotificationService _notificationService;
     private readonly LibraryService _library;
     private readonly ILocalAudioSource _localAudio;
+    private readonly IPlaybackFocus? _playbackFocus;
     private readonly Timer _progressTimer = new(200) { AutoReset = true };
     private ITrackAudioPlayer? _audioPlayer;
     private Stream? _audioStream;
@@ -22,15 +24,18 @@ public class PlayerService : INotifyPropertyChanged, IDisposable
     private bool _isPlaying, _isShuffle, _isRepeat, _isPlayerExpanded, _initialized, _disposed;
     private double _currentPosition, _duration, _resumePosition;
     private int _progressUpdateQueued;
+    private bool _ducked;
     private Task? _initialization;
 
     public PlayerService(IAudioManager audioManager, IMediaNotificationService notificationService, LibraryService library,
-        ILocalAudioSource? localAudio = null)
+        ILocalAudioSource? localAudio = null, IPlaybackFocus? playbackFocus = null)
     {
         _audioManager = audioManager;
         _notificationService = notificationService;
         _library = library;
         _localAudio = localAudio ?? new UnsupportedLocalAudioSource();
+        _playbackFocus = playbackFocus;
+        if (_playbackFocus is not null) _playbackFocus.Interrupted += OnPlaybackInterrupted;
         _library.QueueChanged += LibraryChanged;
         _library.ArtworkUpdated += ArtworkChanged;
         _progressTimer.Elapsed += (_, _) => QueueProgressUpdate();
@@ -140,6 +145,7 @@ public class PlayerService : INotifyPropertyChanged, IDisposable
         else
         {
             StopNativePlayer();
+            ReleasePlaybackFocus();
             IsPlaying = false;
             CurrentSong = next;
             Duration = CurrentPosition = _resumePosition = 0;
@@ -177,7 +183,7 @@ public class PlayerService : INotifyPropertyChanged, IDisposable
             else
             {
                 _audioStream = new FileStream(song.FilePath, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
-                _audioPlayer = new PluginTrackAudioPlayer(_audioManager.CreatePlayer(_audioStream));
+                _audioPlayer = new PluginTrackAudioPlayer(CreateDownloadPlayer(_audioStream));
             }
             _audioPlayer.PlaybackEnded += OnPlaybackEnded;
             _audioPlayer.PlaybackFailed += OnPlaybackFailed;
@@ -185,11 +191,9 @@ public class PlayerService : INotifyPropertyChanged, IDisposable
             CurrentPosition = resumeAt > 0 && resumeAt < Duration ? resumeAt : 0;
             if (CurrentPosition > 0) _audioPlayer.Seek(CurrentPosition);
             Preferences.Set("LastSongPosition", CurrentPosition);
-            _audioPlayer.Play();
-            IsPlaying = true;
-            _progressTimer.Start();
+            StartNativePlayback();
             _notificationService.UpdateMetadata(song.Title, song.Author, song.NotificationArtwork, Duration);
-            _notificationService.UpdatePlaybackStatus(true, CurrentPosition);
+            _notificationService.UpdatePlaybackStatus(IsPlaying, CurrentPosition);
         }
         catch (Exception ex)
         {
@@ -197,10 +201,79 @@ public class PlayerService : INotifyPropertyChanged, IDisposable
                 ? "This device song could not be played. Sync device music to refresh access and check that the file is still available and supported by your device."
                 : "This song could not be played. Check that its audio file is still available.";
             StopNativePlayer();
+            ReleasePlaybackFocus();
             IsPlaying = false;
             _notificationService.Clear();
             Console.WriteLine($"Error playing song natively: {ex.Message}");
         }
+    }
+
+    private IAudioPlayer CreateDownloadPlayer(Stream stream)
+    {
+#if ANDROID
+        return _audioManager.CreatePlayer(stream, new AudioPlayerOptions
+        {
+            AudioUsageKind = global::Android.Media.AudioUsageKind.Media,
+            AudioContentType = global::Android.Media.AudioContentType.Music
+        });
+#else
+        return _audioManager.CreatePlayer(stream);
+#endif
+    }
+
+    private void StartNativePlayback()
+    {
+        if (_audioPlayer is not { } player) return;
+        if (_playbackFocus is not null && !_playbackFocus.TryAcquire())
+        {
+            IsPlaying = false;
+            PlaybackError = "Audio is in use. Try playing again when the interruption ends.";
+            return;
+        }
+
+        player.SetVolume(_ducked ? DuckedVolume : 1);
+        player.Play();
+        PlaybackError = "";
+        IsPlaying = true;
+        _progressTimer.Start();
+    }
+
+    private void ReleasePlaybackFocus()
+    {
+        _ducked = false;
+        _playbackFocus?.Release();
+    }
+
+    private void OnPlaybackInterrupted(PlaybackInterruption interruption) => MainThread.BeginInvokeOnMainThread(() =>
+    {
+        if (_disposed || !IsPlaying || _audioPlayer is not { } player) return;
+        try
+        {
+            switch (interruption)
+            {
+                case PlaybackInterruption.Duck:
+                case PlaybackInterruption.RestoreVolume:
+                    _ducked = interruption == PlaybackInterruption.Duck;
+                    player.SetVolume(_ducked ? DuckedVolume : 1);
+                    break;
+                case PlaybackInterruption.FocusLost:
+                case PlaybackInterruption.OutputDisconnected:
+                    PauseNativePlayback(player);
+                    break;
+            }
+        }
+        catch (Exception ex) { HandleNativePlaybackFailure(ex); }
+    });
+
+    private void PauseNativePlayback(ITrackAudioPlayer player)
+    {
+        player.Pause();
+        _progressTimer.Stop();
+        IsPlaying = false;
+        CurrentPosition = _resumePosition = player.CurrentPosition;
+        Preferences.Set("LastSongPosition", CurrentPosition);
+        ReleasePlaybackFocus();
+        _notificationService.UpdatePlaybackStatus(false, CurrentPosition);
     }
 
     private void StopNativePlayer()
@@ -241,7 +314,7 @@ public class PlayerService : INotifyPropertyChanged, IDisposable
 
     private void OnPlaybackEnded(object? sender, EventArgs e) => MainThread.BeginInvokeOnMainThread(() =>
     {
-        if (_disposed || (sender is not null && !ReferenceEquals(sender, _audioPlayer))) return;
+        if (_disposed || !IsPlaying || (sender is not null && !ReferenceEquals(sender, _audioPlayer))) return;
         _progressTimer.Stop();
         TrackEndedCore();
     });
@@ -250,6 +323,7 @@ public class PlayerService : INotifyPropertyChanged, IDisposable
     {
         if (_disposed || !ReferenceEquals(sender, _audioPlayer)) return;
         StopNativePlayer();
+        ReleasePlaybackFocus();
         IsPlaying = false;
         PlaybackError = "This device audio could not be played. Sync device music to refresh access, or choose another song.";
         _notificationService.Clear();
@@ -273,9 +347,26 @@ public class PlayerService : INotifyPropertyChanged, IDisposable
             if (CurrentSong is { } song && _songIndex.ContainsKey(song.FilePath)) PlayCore(song, _resumePosition);
             return;
         }
-        if (IsPlaying) { _audioPlayer.Pause(); _progressTimer.Stop(); IsPlaying = false; }
-        else { _audioPlayer.Play(); _progressTimer.Start(); IsPlaying = true; }
-        _notificationService.UpdatePlaybackStatus(IsPlaying, _audioPlayer.CurrentPosition);
+        try
+        {
+            if (IsPlaying) PauseNativePlayback(_audioPlayer);
+            else
+            {
+                StartNativePlayback();
+                _notificationService.UpdatePlaybackStatus(IsPlaying, _audioPlayer.CurrentPosition);
+            }
+        }
+        catch (Exception ex) { HandleNativePlaybackFailure(ex); }
+    }
+
+    private void HandleNativePlaybackFailure(Exception error)
+    {
+        StopNativePlayer();
+        ReleasePlaybackFocus();
+        IsPlaying = false;
+        PlaybackError = "Playback was interrupted. Try playing the song again.";
+        _notificationService.UpdatePlaybackStatus(false, CurrentPosition);
+        Console.WriteLine($"Audio playback was interrupted: {error.Message}");
     }
 
     public void Seek(double seconds)
@@ -321,7 +412,9 @@ public class PlayerService : INotifyPropertyChanged, IDisposable
         _disposed = true;
         _library.QueueChanged -= LibraryChanged;
         _library.ArtworkUpdated -= ArtworkChanged;
+        if (_playbackFocus is not null) _playbackFocus.Interrupted -= OnPlaybackInterrupted;
         StopNativePlayer();
+        ReleasePlaybackFocus();
         _notificationService.Clear();
         _progressTimer.Dispose();
     }

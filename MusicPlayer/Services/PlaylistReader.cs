@@ -18,11 +18,11 @@ internal static class PlaylistReader
     internal const int MixTrackLimit = 50;
 
     public static async Task<PlaylistReadResult> ReadAsync(YoutubeClient youtube, HttpClient http,
-        PlaylistId id, CancellationToken cancellationToken)
+        PlaylistId id, CancellationToken cancellationToken, int maxTracks = int.MaxValue)
     {
         var playlist = await youtube.Playlists.GetAsync(id, cancellationToken);
         var isMix = playlist.Count is null && id.Value.StartsWith("RD", StringComparison.Ordinal);
-        var limit = isMix ? MixTrackLimit : int.MaxValue;
+        var limit = isMix ? Math.Min(MixTrackLimit, maxTracks) : maxTracks;
         try
         {
             var videos = new List<PlaylistVideo>();

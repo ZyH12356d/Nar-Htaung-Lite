@@ -10,6 +10,7 @@
     <Compile Include="../../MusicPlayer/Components/Pages/Search/Search.razor.cs" Link="Search.razor.cs" />
     <Compile Include="../../MusicPlayer/Components/Pages/Search/Search.Playlist.cs" Link="Search.Playlist.cs" />
     <Compile Include="../../MusicPlayer/Services/PlaylistReader.cs" Link="PlaylistReader.cs" />
+    <Compile Include="../../MusicPlayer/Services/DiscoveryService.cs" Link="DiscoveryService.cs" />
     <Compile Include="../../MusicPlayer/Services/SharingService.cs" Link="SharingService.cs" />
     <Compile Include="../../tools/UiPreview/SharingPrototypeService.cs" Link="SharingPrototypeService.cs" />
     <Compile Include="../../MusicPlayer/Services/DownloadFile.cs" Link="DownloadFile.cs" />
@@ -34,6 +35,7 @@
     <Compile Include="../../MusicPlayer/Services/ILocalAudioSource.cs" Link="ILocalAudioSource.cs" />
     <Compile Include="../../MusicPlayer/Services/TrackAudioPlayer.cs" Link="TrackAudioPlayer.cs" />
     <Compile Include="../../MusicPlayer/Services/ITrackAudioPlayer.cs" Link="ITrackAudioPlayer.cs" />
+    <Compile Include="../../MusicPlayer/Services/IPlaybackFocus.cs" Link="IPlaybackFocus.cs" />
     <Compile Include="../../MusicPlayer/Services/LocalMusicSyncService.cs" Link="LocalMusicSyncService.cs" />
     <Compile Include="../../MusicPlayer/Services/LibraryDatabase.LocalAudio.cs" Link="LibraryDatabase.LocalAudio.cs" />
     <Compile Include="../../MusicPlayer/Services/LibraryService.LocalAudio.cs" Link="LibraryService.LocalAudio.cs" />

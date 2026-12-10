@@ -53,6 +53,38 @@ Already saved audio is reused, and tracks already in the queue are not queued tw
 Private or unavailable playlists show an error. Individual download failures can be retried
 from Downloads. Clear the search box or use Cancel to stop loading a playlist.
 
+## Home suggestions
+
+The default build reads the public [Myanmar music](https://www.youtube.com/playlist?list=PLLKEDbHtfZQ3gnWEqFQWAiO6z-EB6u2ik),
+[international music](https://www.youtube.com/playlist?list=PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI),
+and [weekly test](https://www.youtube.com/playlist?list=PLLKEDbHtfZQ0ro4xiZQnQOU706nKAAIZT)
+playlists directly from YouTube. The public weekly test playlist supplies the first 25
+eligible songs in playlist order. To manage your own picks, set the IDs from the `list`
+parameters of three public or unlisted YouTube playlist links.
+
+```powershell
+dotnet build MusicPlayer/MusicPlayer.csproj -f net10.0-android `
+    -p:DiscoveryMyanmarPlaylistId=MYANMAR_PLAYLIST_ID `
+    -p:DiscoveryGlobalPlaylistId=GLOBAL_PLAYLIST_ID `
+    -p:DiscoveryWeeklyPlaylistId=WEEKLY_PLAYLIST_ID
+```
+
+Keep the three playlist links stable. Maintain a pool of Myanmar songs and a pool of global
+songs. Home shows **For You** and **Weekly Picks** in two swipeable rows. For You offers
+up to ten songs, excluding weekly picks and tracks already saved or queued when the
+list is chosen. Home reuses that selection for five minutes and reshuffles on the next
+visit after it expires. The app fetches the playlist pools at most once a day after a
+successful load. An empty Search box shows a random selection of up to five playable
+tracks from the device library.
+
+For Weekly Picks, arrange exactly 25 distinct, available songs in the weekly playlist.
+On Monday in Myanmar, publish the picks by setting the first line of the playlist
+description to `Week of YYYY-MM-DD`, with that Monday's date. Edit the song order before
+updating the description and keep the published edition fixed through Sunday. The app
+caches an accepted edition on the device until the next Myanmar Monday, including across
+app restarts. Home can show it offline. If the next edition is late or incomplete, the
+last cached YouTube edition stays visible with its original date.
+
 Audio downloads exclude unused video/WebM entries from player responses before stream validation,
 so those rejected formats do not block available M4A audio. All M4A bitrates remain eligible for the
 original-quality selection. If YouTube rejects the audio or player request itself, Downloads

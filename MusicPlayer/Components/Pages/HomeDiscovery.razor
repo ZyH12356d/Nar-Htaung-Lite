@@ -1,0 +1,105 @@
+@using MusicPlayer.Services
+@implements IDisposable
+@inject DiscoveryService Discovery
+@inject LibraryService Library
+@inject DownloadService Downloads
+
+@if (_loading && Discovery.IsOnline)
+{
+    <p class="muted" role="status">Finding suggested songs…</p>
+}
+else if (!_loading)
+{
+    var online = Discovery.IsOnline;
+    var saved = Library.Songs.Select(song => song.VideoId).ToHashSet();
+    var queued = Downloads.Downloads.Where(item => item.IsPending).Select(item => item.VideoId).ToHashSet();
+    @if (online)
+    {
+        <TrackDownloadPicker @ref="_downloadPicker" />
+        <section aria-label="For You">
+            <div class="section-heading"><h2>For You</h2></div>
+            @if (_content.ForYou.Length == 0)
+            {
+                <p class="muted">No new suggestions right now.</p>
+            }
+            else
+            {
+                @TrackCards(_content.ForYou, saved, queued, online)
+            }
+        </section>
+    }
+    @if (_content.Weekly is { } weekly)
+    {
+        <section aria-label="Weekly picks">
+            <div class="section-heading">
+                <h2>Weekly picks</h2>
+                <span class="muted">Week of @weekly.Week?.ToString("MMM d")</span>
+            </div>
+            @TrackCards(weekly.Tracks, saved, queued, online)
+        </section>
+    }
+    else if (online)
+    {
+        <div class="section-heading"><h2>Weekly picks</h2></div>
+        <p class="muted">This week’s YouTube picks are unavailable right now.</p>
+    }
+}
+
+@code {
+    private readonly CancellationTokenSource _lifetime = new();
+    private DiscoveryContent _content = DiscoveryContent.Empty;
+    private TrackDownloadPicker? _downloadPicker;
+    private bool _loading = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var cancellationToken = _lifetime.Token;
+        Library.LibraryUpdated += ResultsChanged;
+        Downloads.DownloadsChanged += ResultsChanged;
+        try
+        {
+            var excluded = Library.Songs.Select(song => song.VideoId)
+                .Concat(Downloads.Downloads.Where(item => item.IsPending).Select(item => item.VideoId))
+                .ToHashSet();
+            _content = await Discovery.LoadAsync(cancellationToken, excluded);
+            _loading = false;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
+    }
+
+    private void ResultsChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private RenderFragment TrackCards(IEnumerable<DiscoveryTrack> tracks, HashSet<string> saved, HashSet<string> queued,
+        bool online) =>
+        @<div class="cover-carousel">
+            @foreach (var track in tracks)
+            {
+                var isSaved = saved.Contains(track.Id);
+                var isQueued = queued.Contains(track.Id);
+                var label = isSaved ? $"{track.Title} is saved" : isQueued ? $"{track.Title} is queued"
+                    : online ? $"Download {track.Title}" : $"Connect to download {track.Title}";
+                <button class="album-card discovery-card" @key="track.Id"
+                        @onclick="() => _downloadPicker!.OpenAsync(track.ToVideo())"
+                        disabled="@(isSaved || isQueued || !online)" aria-label="@label" title="@label">
+                    <span class="album-card-art">
+                        <TrackArtwork Source="@track.Artwork" Title="@track.Title" />
+                        @if (isSaved || isQueued || online)
+                        {
+                            <span class="card-play" aria-hidden="true">
+                                <AppIcon Name="@(isSaved ? "check" : isQueued ? "queue" : "download")" Size="18" />
+                            </span>
+                        }
+                    </span>
+                    <strong>@track.Title</strong><span>@track.Artist</span>
+                </button>
+            }
+        </div>;
+
+    public void Dispose()
+    {
+        Library.LibraryUpdated -= ResultsChanged;
+        Downloads.DownloadsChanged -= ResultsChanged;
+        _lifetime.Cancel();
+        _lifetime.Dispose();
+    }
+}

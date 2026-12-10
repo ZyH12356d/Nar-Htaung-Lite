@@ -15,5 +15,6 @@ internal sealed class PluginTrackAudioPlayer : ITrackAudioPlayer
     public void Pause() => _player.Pause();
     public void Stop() => _player.Stop();
     public void Seek(double seconds) => _player.Seek(seconds);
+    public void SetVolume(double level) => _player.Volume = level;
     public void Dispose() { _player.PlaybackEnded -= Ended; _player.Dispose(); }
 }

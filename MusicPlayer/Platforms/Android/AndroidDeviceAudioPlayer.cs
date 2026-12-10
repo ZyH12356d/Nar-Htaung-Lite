@@ -35,6 +35,7 @@ internal sealed class AndroidDeviceAudioPlayer : ITrackAudioPlayer
         catch (Java.Lang.IllegalStateException) { /* A decoder failure can leave MediaPlayer in its error state. */ }
     }
     public void Seek(double seconds) => _player.SeekTo((int)Math.Clamp(seconds * 1000, 0, int.MaxValue));
+    public void SetVolume(double level) => _player.SetVolume((float)level, (float)level);
     public void Dispose()
     {
         if (_disposed) return;

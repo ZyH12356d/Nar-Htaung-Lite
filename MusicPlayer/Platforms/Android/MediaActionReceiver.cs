@@ -22,7 +22,7 @@ public class MediaActionReceiver : BroadcastReceiver
         {
             var services = IPlatformApplication.Current?.Services;
             if (services is not null)
-                await services.GetRequiredService<PlayerService>().HandleMediaActionAsync(action);
+                await PlaybackService.DispatchMediaActionAsync(action, services.GetRequiredService<PlayerService>());
         }
         catch (Exception ex) { Console.WriteLine($"Could not handle notification action: {ex.Message}"); }
         finally { pending?.Finish(); }

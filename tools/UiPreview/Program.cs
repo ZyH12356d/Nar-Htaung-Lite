@@ -15,6 +15,16 @@ builder.Services.AddScoped<PlayerService>();
 builder.Services.AddScoped<DownloadService>();
 builder.Services.AddScoped<NavigationService>();
 builder.Services.AddScoped<SharingService, SharingPrototypeService>();
+builder.Services.AddKeyedSingleton<HttpClient>("discovery");
+builder.Services.AddSingleton(sp =>
+{
+    var http = sp.GetRequiredKeyedService<HttpClient>("discovery");
+    var youtube = new YoutubeClient(http);
+    return new DiscoveryService(Path.Combine(Path.GetTempPath(), "NarHtaungLite-LiveDiscovery"),
+        DiscoveryPlaylists.PublicTest,
+        (id, token) => PlaylistReader.ReadAsync(youtube, http, id, token, maxTracks: 50),
+        () => true, TimeProvider.System);
+});
 builder.Services.AddScoped(_ => new LyricsCache(Path.Combine(Path.GetTempPath(), "NarHtaungLite-LyricsPreview", Guid.NewGuid().ToString("N"))));
 builder.Services.AddScoped(_ => new LrclibClient(new HttpClient(new PreviewLyricsHandler()), "NarHtaungLite-UiPreview/1.0 (https://github.com/ZyH12356d/Nar-Htaung-Lite)"));
 builder.Services.AddScoped(sp => new LyricsService(sp.GetRequiredService<LrclibClient>(), sp.GetRequiredService<LyricsCache>()));

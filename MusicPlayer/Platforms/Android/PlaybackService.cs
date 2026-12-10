@@ -2,6 +2,7 @@ using Android.App;
 using Android.Content;
 using Android.OS;
 using AndroidX.Core.App;
+using MusicPlayer.Services;
 
 namespace MusicPlayer.Platforms.Android;
 
@@ -11,6 +12,7 @@ public class PlaybackService : Service
     private static PlaybackService? _instance;
     private static Notification? _notification;
     private static bool _isPlaying;
+    private static TaskCompletionSource? _playbackReady;
     private const int NotificationId = MediaNotificationService.NotificationId;
 
     public static void Publish(Notification notification, bool isPlaying)
@@ -27,6 +29,42 @@ public class PlaybackService : Service
             var intent = new Intent(context, typeof(PlaybackService));
             if (OperatingSystem.IsAndroidVersionAtLeast(26)) context.StartForegroundService(intent);
             else context.StartService(intent);
+        }
+    }
+
+    internal static async Task DispatchMediaActionAsync(string action, PlayerService player)
+    {
+        if (action == MediaPlaybackActions.Pause) _playbackReady?.TrySetCanceled();
+        if (!OperatingSystem.IsAndroidVersionAtLeast(35) || action == MediaPlaybackActions.Pause || _isPlaying)
+        {
+            await player.HandleMediaActionAsync(action);
+            return;
+        }
+
+        // Android 15 requires a foreground service before a background media control can request focus.
+        var alreadyStarting = _playbackReady is not null;
+        var ready = _playbackReady ??= new(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            if (!alreadyStarting)
+            {
+                var context = global::Microsoft.Maui.ApplicationModel.Platform.AppContext;
+                context.StartForegroundService(new Intent(context, typeof(PlaybackService)));
+            }
+            await ready.Task.WaitAsync(TimeSpan.FromSeconds(4));
+            await player.HandleMediaActionAsync(action);
+        }
+        finally
+        {
+            if (ReferenceEquals(_playbackReady, ready))
+            {
+                _playbackReady = null;
+                if (!_isPlaying)
+                {
+                    if (_notification is { } paused) _instance?.UpdateNotification(paused, false);
+                    else ClearNotification();
+                }
+            }
         }
     }
 
@@ -55,7 +93,8 @@ public class PlaybackService : Service
         // A rapid pause/clear can arrive before Android finishes starting this service.
         var notification = _notification ?? CreateFallbackNotification();
         Promote(notification);
-        if (_notification is null)
+        if (_playbackReady is { } ready) ready.TrySetResult();
+        else if (_notification is null)
         {
             StopForeground(StopForegroundFlags.Remove);
             StopSelf(startId);

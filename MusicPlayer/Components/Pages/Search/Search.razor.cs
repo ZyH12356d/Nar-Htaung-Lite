@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Components;
+using MusicPlayer.Models;
 using MusicPlayer.Services;
 using YoutubeExplode;
 using YoutubeExplode.Search;
@@ -11,33 +12,50 @@ public partial class Search : IAsyncDisposable
     [Inject] public HttpClient PlaylistHttp { get; set; } = default!;
     [Inject] public Services.LibraryService Library { get; set; } = default!;
     [Inject] public SharingService Sharing { get; set; } = default!;
-    private VideoSearchResult? _pendingDownload;
-    private readonly HashSet<string> _downloadCollections = new();
     private const int PageSize = 15;
     private const int SearchDelayMilliseconds = 350;
     private string searchQuery = string.Empty;
     private bool isSearching, isLoadingMore, hasMore, _hasSearched;
     private string _error = string.Empty;
     private List<VideoSearchResult> results = new();
+    private Song[] _offlinePicks = [];
     private SharedCollection? _sharedCollection;
     private SearchRequest? _search;
     private CancellationTokenSource? _debounce;
     private Task _cleanupTask = Task.CompletedTask;
     private bool _disposed;
-    private static readonly string[] Suggestions = { "Burmese classics", "Acoustic sessions", "Late night jazz", "Piano" };
     protected override async Task OnInitializedAsync()
     {
         DownloadService.DownloadsChanged += DownloadChanged;
+        Library.LibraryUpdated += LibraryChanged;
         await Library.LoadLibraryAsync();
+        ChooseOfflinePicks();
     }
     private void DownloadChanged() => _ = InvokeAsync(StateHasChanged);
+    private void LibraryChanged() => _ = InvokeAsync(() =>
+    {
+        if (_disposed || _hasSearched) return;
+        ChooseOfflinePicks();
+        StateHasChanged();
+    });
+    private void ChooseOfflinePicks()
+    {
+        var songs = Library.Songs.ToArray();
+        Random.Shared.Shuffle(songs);
+        _offlinePicks = songs.Take(5).ToArray();
+    }
     private async Task SearchSuggestion(string value) { searchQuery = value; await HandleSearch(); }
     private async Task SearchQueryChanged()
     {
         CancelDebounce();
         CancelSearch();
         ResetSearchState();
-        if (!isSearching || _disposed) return;
+        if (_disposed) return;
+        if (!isSearching)
+        {
+            ChooseOfflinePicks();
+            return;
+        }
 
         using var debounce = new CancellationTokenSource();
         _debounce = debounce;
@@ -163,34 +181,12 @@ public partial class Search : IAsyncDisposable
         public IAsyncEnumerator<VideoSearchResult>? Enumerator { get; set; }
         public Task FetchTask { get; set; } = Task.CompletedTask;
     }
-    private async Task DownloadAudio(VideoSearchResult video)
-    {
-        await Library.LoadLibraryAsync();
-        if (!Library.Collections.Any()) { await QueueDownloadAsync(video, Array.Empty<string>()); return; }
-        _downloadCollections.Clear();
-        _pendingDownload = video;
-    }
-    private void ToggleDestination(string id) { if (!_downloadCollections.Add(id)) _downloadCollections.Remove(id); }
-    private void CancelDownload() => _pendingDownload = null;
-    private async Task ConfirmDownload()
-    {
-        if (_pendingDownload is null) return;
-        var video = _pendingDownload;
-        var destinations = _downloadCollections.ToArray();
-        _pendingDownload = null;
-        await QueueDownloadAsync(video, destinations);
-    }
-    private async Task QueueDownloadAsync(VideoSearchResult video, string[] destinations)
-    {
-        _error = string.Empty;
-        try { await DownloadService.EnqueueAsync(video, destinations); }
-        catch (Exception ex) { _error = $"The download couldn’t be added. {ex.Message}"; }
-    }
     public async ValueTask DisposeAsync()
     {
         if (_disposed) return;
         _disposed = true;
         DownloadService.DownloadsChanged -= DownloadChanged;
+        Library.LibraryUpdated -= LibraryChanged;
         CancelDebounce();
         CancelSearch();
         await _cleanupTask;

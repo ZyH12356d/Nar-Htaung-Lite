@@ -34,6 +34,19 @@ namespace MusicPlayer
             builder.Services.AddSingleton<MusicPlayer.Services.NavigationService>();
             builder.Services.AddSingleton<MusicPlayer.Services.LibraryService>();
             builder.Services.AddSingleton<Services.LocalMusicSyncService>();
+            builder.Services.AddSingleton(sp =>
+            {
+                var youtube = sp.GetRequiredService<YoutubeExplode.YoutubeClient>();
+                var http = sp.GetRequiredService<HttpClient>();
+                var defaults = Services.DiscoveryPlaylists.PublicTest;
+                var weekly = BuildSetting("DiscoveryWeeklyPlaylistId");
+                return new Services.DiscoveryService(Path.Combine(FileSystem.AppDataDirectory, "discovery"),
+                    new(BuildSetting("DiscoveryMyanmarPlaylistId") ?? defaults.Myanmar,
+                        BuildSetting("DiscoveryGlobalPlaylistId") ?? defaults.Global,
+                        weekly ?? defaults.Weekly, RequireWeeklyDate: weekly is not null),
+                    (id, token) => Services.PlaylistReader.ReadAsync(youtube, http, id, token, maxTracks: 50),
+                    () => Connectivity.Current.NetworkAccess == NetworkAccess.Internet, TimeProvider.System);
+            });
             builder.Services.AddSingleton<Services.SharingService>(sp =>
                 new Services.RemoteSharingService(sp.GetRequiredKeyedService<HttpClient>("sharing"),
 #if ANDROID
@@ -60,6 +73,7 @@ namespace MusicPlayer
             
 #if ANDROID
             builder.Services.AddSingleton<Services.ILocalAudioSource, Platforms.Android.AndroidLocalAudioSource>();
+            builder.Services.AddSingleton<Services.IPlaybackFocus, Platforms.Android.AndroidPlaybackFocus>();
             builder.Services.AddSingleton<MusicPlayer.Services.IMediaNotificationService, MusicPlayer.Platforms.Android.MediaNotificationService>();
             builder.Services.AddSingleton<MusicPlayer.Services.IDownloadNotificationService, MusicPlayer.Platforms.Android.DownloadNotificationService>();
 #else
@@ -75,9 +89,11 @@ namespace MusicPlayer
             return builder.Build();
         }
 
+        private static string? BuildSetting(string key) => typeof(MauiProgram).Assembly
+            .GetCustomAttributes<AssemblyMetadataAttribute>().FirstOrDefault(attribute => attribute.Key == key)?.Value;
+
         private static Uri? SharingUri(string key) =>
-            Uri.TryCreate(typeof(MauiProgram).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
-                .FirstOrDefault(attribute => attribute.Key == key)?.Value, UriKind.Absolute, out var uri)
+            Uri.TryCreate(BuildSetting(key), UriKind.Absolute, out var uri)
                 && uri.Scheme is "http" or "https" ? uri : null;
     }
 }

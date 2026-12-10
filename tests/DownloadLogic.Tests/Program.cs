@@ -32,6 +32,7 @@ var tests = new (string Name, Func<Task> Run)[]
     ("Missing author/channel metadata and hidden entries do not block playlist import", MusicPlayer.Components.Pages.Search.Search.PlaylistMissingMetadataRegressionAsync),
     ("YouTube Mix links load a finite, labelled snapshot with or without missing metadata", MusicPlayer.Components.Pages.Search.Search.PlaylistMixRegressionAsync),
     ("Fallback playlist reads can be cancelled and parsing errors do not imply privacy", MusicPlayer.Components.Pages.Search.Search.PlaylistFallbackCancellationRegressionAsync),
+    ("Home caches For You for five minutes and keeps Weekly Picks fixed until Myanmar Monday", DiscoveryRegression.RunAsync),
     ("Release upgrades preserve SQLite songs, audio, covers, and collections", DatabaseRegression.ReleaseUpgradeAsync),
     ("Legacy migration repairs restored audio paths and collection membership", DatabaseRegression.LegacyRelocationAsync),
     ("Restored SQLite libraries repair paths and recover interrupted deletions", DatabaseRegression.DatabaseRelocationAsync),
@@ -103,7 +104,8 @@ var tests = new (string Name, Func<Task> Run)[]
     ("Collection shuffle and repeat stay inside the selected queue", PlaybackRegression.ShuffleAsync),
     ("A native decoder failure cannot retain playback from the previous collection", PlaybackRegression.NativeFailureAsync),
     ("Notification actions use the active collection and keep metadata and pause state in sync", PlaybackRegression.NotificationControlsAsync),
-    ("Notification resume restores the saved collection without opening a page", PlaybackRegression.NotificationRestoreAsync)
+    ("Notification resume restores the saved collection without opening a page", PlaybackRegression.NotificationRestoreAsync),
+    ("Playback pauses for audio focus loss and headphone removal and restores volume after ducking", PlaybackRegression.AudioInterruptionsAsync)
 };
 
 var failed = 0;

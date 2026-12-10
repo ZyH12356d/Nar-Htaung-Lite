@@ -229,6 +229,7 @@ internal static class LocalMusicRegression
         public void Pause() => Playing = false;
         public void Stop() => Playing = false;
         public void Seek(double seconds) => CurrentPosition = seconds;
+        public void SetVolume(double level) { }
         public void Dispose() => Playing = false;
     }
     private sealed class UnusedAudio : IAudioManager { public IAudioPlayer CreatePlayer(Stream stream) => throw new Exception("Device audio used the app-download stream player."); }

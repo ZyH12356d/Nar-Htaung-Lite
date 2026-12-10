@@ -1,5 +1,7 @@
 @page "/search"
+@using MusicPlayer.Models
 @using YoutubeExplode.Search
+@inject MusicPlayer.Services.PlayerService Player
 <PageTitle>Search · Nar Htaung Lite</PageTitle>
 <section class="page search-page">
     <div class="page-heading"><p class="eyebrow">A WORLD OF SOUND</p><h1>Find your next<br /><span class="accent-text">favorite.</span></h1><p class="page-description">Search YouTube, or paste a playlist link or shared collection code.</p></div>
@@ -64,6 +66,7 @@
     }
     else if (results.Any())
     {
+        <TrackDownloadPicker @ref="_downloadPicker" />
         <div class="section-heading search-results-heading"><h2>Search results</h2><span class="muted">@results.Count tracks</span></div>
         <div class="search-results">
             @foreach (var video in results)
@@ -74,7 +77,7 @@
                 <article class="search-result" @key="video.Id.Value">
                     <div class="search-result-art"><TrackArtwork Source="@video.Thumbnails.OrderByDescending(t => t.Resolution.Width).FirstOrDefault()?.Url" Title="@video.Title" />@if (video.Duration is { } duration) { <span class="duration-pill">@((int)duration.TotalMinutes):@duration.Seconds.ToString("D2")</span> }</div>
                     <div class="result-copy"><h2>@video.Title</h2><p>@video.Author.ChannelTitle</p>@if (active) { <span class="small-label accent-text">In your download queue</span> } else if (complete) { <span class="small-label accent-text">Saved to your library</span> }</div>
-                    <button class="icon-button result-download @(active || complete ? "is-saved" : "")" @onclick="() => DownloadAudio(video)" disabled="@(active || complete)" aria-label="@(complete ? "Downloaded" : active ? "Queued" : $"Download {video.Title}")"><AppIcon Name="@(active || complete ? "check" : "download")" Size="21" /></button>
+                    <button class="icon-button result-download @(active || complete ? "is-saved" : "")" @onclick="() => _downloadPicker!.OpenAsync(video)" disabled="@(active || complete)" aria-label="@(complete ? "Downloaded" : active ? "Queued" : $"Download {video.Title}")"><AppIcon Name="@(active || complete ? "check" : "download")" Size="21" /></button>
                 </article>
             }
         </div>
@@ -87,24 +90,36 @@
     }
     else if (!_hasSearched)
     {
-        <div class="section-heading"><h2>Start somewhere</h2></div>
-        <div class="suggestion-chips">@foreach (var suggestion in Suggestions) { <button class="chip" @onclick="() => SearchSuggestion(suggestion)">@suggestion <AppIcon Name="arrow" Size="15" /></button> }</div>
-        <div class="search-intro"><span class="search-intro-art"><AppIcon Name="headphones" Size="60" /></span><h2>Something for every mood.</h2><p>Find a familiar favorite or discover something new.<br />Your next listen is a search away.</p><span class="offline-note"><AppIcon Name="offline" Size="16" />Save it once. Listen anywhere.</span></div>
+        @if (_offlinePicks.Length > 0)
+        {
+            <section aria-label="From your library">
+                <div class="section-heading"><h2>From your library</h2></div>
+                @foreach (var song in _offlinePicks)
+                {
+                    <TrackRow @key="song.Id" Song="song" OnPlay="PlayOfflineTrackAsync" />
+                }
+            </section>
+        }
+        else
+        {
+            <div class="section-heading"><h2>Try a search</h2></div>
+            <div class="suggestion-chips">
+                @foreach (var topic in Topics)
+                {
+                    <button class="chip" @onclick="() => SearchSuggestion(topic)">@topic <AppIcon Name="arrow" Size="15" /></button>
+                }
+            </div>
+        }
     }
 </section>
 
-@if (_pendingDownload is { } pending)
-{
-    <AppDialog Title="Also add to a collection?" Eyebrow="SAVE YOUR NEXT FAVORITE" OnClose="CancelDownload">
-        <p class="dialog-description">“@pending.Title” will be saved to <strong>All music</strong>. Choose any other collections for this song.</p>
-        <div class="destination-default"><AppIcon Name="check" Size="20" /><span><strong>All music</strong><small>Default collection · Always included</small></span></div>
-        <div class="destination-picker">
-            @foreach (var collection in Library.Collections)
-            {
-                <label class="picker-row"><input type="checkbox" checked="@_downloadCollections.Contains(collection.Id)" @onchange="() => ToggleDestination(collection.Id)" /><AppIcon Name="library" Size="22" /><span><strong>@collection.Name</strong><small>@(collection.IsDeviceFolder ? $"Device folder · {collection.FolderPath}" : $"{Library.GetCollectionSongs(collection.Id).Count()} tracks")</small></span></label>
-            }
-        </div>
-        <p class="small-label muted">Leave these unchecked to save only to All music.</p>
-        <div class="collection-dialog-actions"><button class="button button-secondary" @onclick="CancelDownload">Cancel</button><button class="button button-primary" @onclick="ConfirmDownload"><AppIcon Name="download" Size="18" />Download</button></div>
-    </AppDialog>
+@code {
+    private static readonly string[] Topics = ["Burmese classics", "Acoustic sessions", "Late night jazz", "Piano"];
+    private TrackDownloadPicker? _downloadPicker;
+
+    private async Task PlayOfflineTrackAsync(Song song)
+    {
+        await Player.PlayFromCollectionAsync(null, song);
+        Player.IsPlayerExpanded = Player.CurrentSong?.Id == song.Id;
+    }
 }

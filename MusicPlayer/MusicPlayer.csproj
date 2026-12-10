@@ -82,6 +82,9 @@
         <ProjectReference Include="../Nar-Htaung-Lite.Models/Nar-Htaung-Lite.Models.csproj" />
         <AssemblyMetadata Include="SharingAuthUrl" Value="$(SharingAuthUrl)" Condition="'$(SharingAuthUrl)' != ''" />
         <AssemblyMetadata Include="SharingWorkerUrl" Value="$(SharingWorkerUrl)" Condition="'$(SharingWorkerUrl)' != ''" />
+        <AssemblyMetadata Include="DiscoveryMyanmarPlaylistId" Value="$(DiscoveryMyanmarPlaylistId)" Condition="'$(DiscoveryMyanmarPlaylistId)' != ''" />
+        <AssemblyMetadata Include="DiscoveryGlobalPlaylistId" Value="$(DiscoveryGlobalPlaylistId)" Condition="'$(DiscoveryGlobalPlaylistId)' != ''" />
+        <AssemblyMetadata Include="DiscoveryWeeklyPlaylistId" Value="$(DiscoveryWeeklyPlaylistId)" Condition="'$(DiscoveryWeeklyPlaylistId)' != ''" />
     </ItemGroup>
 
     <ItemGroup>

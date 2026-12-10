@@ -110,7 +110,7 @@ public sealed class MediaNotificationService : IMediaNotificationService, IDispo
         try
         {
             // Resolve on user action, after PlayerService construction, to avoid a DI cycle.
-            await _services.GetRequiredService<PlayerService>().HandleMediaActionAsync(action);
+            await PlaybackService.DispatchMediaActionAsync(action, _services.GetRequiredService<PlayerService>());
         }
         catch (Exception ex) { Console.WriteLine($"Could not handle media control: {ex.Message}"); }
     }

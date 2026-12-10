@@ -1,0 +1,68 @@
+@using MusicPlayer.Services
+@using YoutubeExplode.Videos
+@inject LibraryService Library
+@inject DownloadService Downloads
+
+@if (_error.Length > 0)
+{
+    <div class="notice notice-error" role="alert"><AppIcon Name="alert" Size="20" /><span>@_error</span></div>
+}
+@if (_pending is { } pending)
+{
+    <AppDialog Title="Also add to a collection?" Eyebrow="SAVE YOUR NEXT FAVORITE" OnClose="Cancel">
+        <p class="dialog-description">“@pending.Title” will be saved to <strong>All music</strong>. Choose any other collections for this song.</p>
+        <div class="destination-default"><AppIcon Name="check" Size="20" /><span><strong>All music</strong><small>Default collection · Always included</small></span></div>
+        <div class="destination-picker">
+            @foreach (var collection in Library.Collections)
+            {
+                <label class="picker-row"><input type="checkbox" checked="@_destinations.Contains(collection.Id)" @onchange="() => ToggleDestination(collection.Id)" /><AppIcon Name="library" Size="22" /><span><strong>@collection.Name</strong><small>@(collection.IsDeviceFolder ? $"Device folder · {collection.FolderPath}" : $"{Library.GetCollectionSongs(collection.Id).Count()} tracks")</small></span></label>
+            }
+        </div>
+        <p class="small-label muted">Leave these unchecked to save only to All music.</p>
+        <div class="collection-dialog-actions"><button class="button button-secondary" @onclick="Cancel">Cancel</button><button class="button button-primary" @onclick="ConfirmAsync"><AppIcon Name="download" Size="18" />Download</button></div>
+    </AppDialog>
+}
+
+@code {
+    private readonly HashSet<string> _destinations = new();
+    private IVideo? _pending;
+    private string _error = "";
+
+    public async Task OpenAsync(IVideo video)
+    {
+        _error = "";
+        try
+        {
+            await Library.LoadLibraryAsync();
+            if (Library.Collections.Any())
+            {
+                _destinations.Clear();
+                _pending = video;
+            }
+            else
+                await QueueAsync(video, []);
+        }
+        catch (Exception ex) { _error = $"The download couldn’t be added. {ex.Message}"; }
+        StateHasChanged();
+    }
+
+    private void ToggleDestination(string id)
+    {
+        if (!_destinations.Add(id)) _destinations.Remove(id);
+    }
+
+    private void Cancel() => _pending = null;
+
+    private async Task ConfirmAsync()
+    {
+        if (_pending is not { } video) return;
+        _pending = null;
+        await QueueAsync(video, _destinations.ToArray());
+    }
+
+    private async Task QueueAsync(IVideo video, string[] destinations)
+    {
+        try { await Downloads.EnqueueAsync(video, destinations); }
+        catch (Exception ex) { _error = $"The download couldn’t be added. {ex.Message}"; }
+    }
+}

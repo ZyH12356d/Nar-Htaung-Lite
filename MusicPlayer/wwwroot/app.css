@@ -463,6 +463,9 @@ h1:focus {
     min-width:0;
     scroll-snap-align:start
 }
+.discovery-card:disabled {
+    opacity:1
+}
 .album-card-art {
     display:block;
     position:relative
@@ -966,40 +969,6 @@ h1:focus {
 .chip:hover {
     border-color:var(--accent)
 }
-.search-intro {
-    text-align:center;
-    padding:50px 2px 24px
-}
-.search-intro-art {
-    width:126px;
-    height:126px;
-    border-radius:38px;
-    background:radial-gradient(circle at 25% 20%,var(--surface-raised),var(--surface-soft));
-    display:grid;
-    place-items:center;
-    margin:0 auto 28px;
-    color:var(--accent);
-    transform:rotate(-8deg)
-}
-.search-intro-art .app-icon {
-    transform:rotate(8deg)
-}
-.search-intro h2 {
-    font-size:20px
-}
-.search-intro p {
-    color:var(--muted);
-    font-size:12px;
-    line-height:1.9;
-    margin:12px 0 26px
-}
-.offline-note {
-    display:inline-flex;
-    align-items:center;
-    gap:7px;
-    color:var(--muted);
-    font-size:10px
-}
 .search-results-heading {
     margin-top:0
 }
@@ -1034,7 +1003,7 @@ h1:focus {
     flex:1;
     min-width:0
 }
-.result-copy h2 {
+.result-copy h2,.result-copy h3 {
     font-size:12px;
     letter-spacing:0;
     display:-webkit-box;
@@ -1800,7 +1769,7 @@ h1:focus {
     .search-result-art {
         width:125px
     }
-    .result-copy h2 {
+    .result-copy h2,.result-copy h3 {
         font-size:14px
     }
     .result-copy p {

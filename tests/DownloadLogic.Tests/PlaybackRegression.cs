@@ -233,6 +233,55 @@ internal static class PlaybackRegression
     }
 
     private static void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
+    public static async Task AudioInterruptionsAsync()
+    {
+        var focus = new PlaybackFocus { Available = false };
+        await using var test = await Fixture.CreateAsync(focus);
+        var player = test.Player;
+        await player.PlayFromCollectionAsync(null, test.Songs[0]);
+        Check(!player.IsPlaying && !test.Audio.Current!.IsPlaying && !test.Notifications.IsPlaying,
+            "Playback started even though Android denied audio focus.");
+
+        focus.Available = true;
+        await player.HandleMediaActionAsync(MediaPlaybackActions.Play);
+        await MainThread.InvokeOnMainThreadAsync(() => player.Seek(21));
+        var native = test.Audio.Current!;
+        Check(player.IsPlaying && focus.Held && native.IsPlaying, "Resume did not acquire audio focus.");
+
+        await focus.InterruptAsync(PlaybackInterruption.Duck);
+        Check(player.IsPlaying && native.Volume < 1 && native.Volume > 0, "A ducking event did not lower only the playback volume.");
+        await focus.InterruptAsync(PlaybackInterruption.RestoreVolume);
+        Check(player.IsPlaying && native.Volume == 1, "Regaining focus did not restore the volume.");
+
+        await focus.InterruptAsync(PlaybackInterruption.FocusLost);
+        Check(!player.IsPlaying && !native.IsPlaying && !focus.Held && !test.Notifications.IsPlaying &&
+            player.CurrentPosition == 21, "A call or focus interruption failed to pause and preserve the song position.");
+        await focus.InterruptAsync(PlaybackInterruption.RestoreVolume);
+        Check(!player.IsPlaying, "A late audio focus event resumed interrupted music.");
+
+        await player.HandleMediaActionAsync(MediaPlaybackActions.Play);
+        Check(player.IsPlaying && native.CurrentPosition == 21, "Explicit playback did not resume at the saved position.");
+        await focus.InterruptAsync(PlaybackInterruption.Duck);
+        await focus.InterruptAsync(PlaybackInterruption.OutputDisconnected);
+        Check(!player.IsPlaying && !native.IsPlaying && !focus.Held && !test.Notifications.IsPlaying,
+            "Disconnecting the audio output let playback continue.");
+        await player.HandleMediaActionAsync(MediaPlaybackActions.Play);
+        Check(player.IsPlaying && native.Volume == 1, "Explicit resume after disconnect kept the old ducked volume.");
+        await player.HandleMediaActionAsync(MediaPlaybackActions.Pause);
+        Check(!focus.Held, "A manual pause retained audio focus.");
+    }
+
+    private sealed class PlaybackFocus : IPlaybackFocus
+    {
+        public bool Available { get; set; }
+        public bool Held { get; private set; }
+        public event Action<PlaybackInterruption>? Interrupted;
+        public bool TryAcquire() => Held = Available;
+        public void Release() => Held = false;
+        public Task InterruptAsync(PlaybackInterruption interruption) =>
+            MainThread.InvokeOnMainThreadAsync(() => Interrupted?.Invoke(interruption));
+    }
+
     private sealed class Fixture : IAsyncDisposable
     {
         public DownloadCase Files { get; } = new();
@@ -243,7 +292,7 @@ internal static class PlaybackRegression
         public AudioManager Audio { get; } = new();
         public Notification Notifications { get; } = new();
         private readonly HttpClient _http = new(new Handler());
-        public static async Task<Fixture> CreateAsync()
+        public static async Task<Fixture> CreateAsync(IPlaybackFocus? playbackFocus = null)
         {
             var test = new Fixture();
             Preferences.Clear();
@@ -259,7 +308,7 @@ internal static class PlaybackRegression
             await test.Library.LoadLibraryAsync();
             await test.Library.RefreshArtworkAsync();
             test.First = await test.Library.CreateCollectionAsync("Two favorites", new[] { test.Songs[1].FilePath, test.Songs[3].FilePath });
-            test.Player = new PlayerService(test.Audio, test.Notifications, test.Library);
+            test.Player = new PlayerService(test.Audio, test.Notifications, test.Library, playbackFocus: playbackFocus);
             await test.Player.InitializeAsync();
             return test;
         }
@@ -296,6 +345,7 @@ internal static class PlaybackRegression
         public int PositionReads { get; private set; }
         public double CurrentPosition { get { PositionReads++; return _position; } private set => _position = value; }
         public bool IsPlaying { get; private set; }
+        public double Volume { get; set; } = 1;
         public bool Disposed { get; private set; }
         public void Play() => IsPlaying = true;
         public void Pause() => IsPlaying = false;

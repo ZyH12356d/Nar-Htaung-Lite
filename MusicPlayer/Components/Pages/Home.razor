@@ -8,6 +8,7 @@
         <div class="hero-record" aria-hidden="true"><div><AppIcon Name="wave" Size="36" /></div></div>
     </div>
     <LocalMusicSync />
+    @if (!_loading) { <HomeDiscovery /> }
     @if (_loading)
     {
         <div class="loading-state" role="status"><span class="spinner"></span>Opening your library…</div>
