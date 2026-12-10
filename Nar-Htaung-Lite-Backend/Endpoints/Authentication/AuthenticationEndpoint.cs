@@ -15,6 +15,16 @@ internal static class AuthenticationEndpoint
         });
         auth.MapPost("/register", Register);
         auth.MapPost("/login", Login);
+        auth.MapPost("/refresh", async (SessionRequest request, AuthenticationService service, CancellationToken cancellationToken) =>
+        {
+            var result = await service.RefreshAsync(request, cancellationToken);
+            return result is null ? Results.Unauthorized() : Results.Ok(result);
+        });
+        auth.MapPost("/logout", async (SessionRequest request, AuthenticationService service, CancellationToken cancellationToken) =>
+        {
+            await service.SignOutAsync(request, cancellationToken);
+            return Results.NoContent();
+        });
     }
 
     private static async Task<IResult> Register(RegisterRequest request, AuthenticationService service,

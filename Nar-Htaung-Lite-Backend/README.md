@@ -1,15 +1,18 @@
 # Local authentication API
 
 This .NET 10 API owns user accounts in MySQL. Registration creates an account and login
-returns a signed access token. Refresh, logout revocation, account recovery, and email
-verification are outside this local phase.
+returns a signed access token. Clients can request a persistent session to renew access
+tokens until they sign out. Sign-out revokes the session token. Previously issued access
+tokens expire after their normal 15-minute lifetime.
 
 The solution separates HTTP endpoints (Backend), authentication logic (Domain), MySQL
 access (Database), and request and response types (Models).
 
 Create a MySQL database such as `nar_htaung_lite_auth` and apply the [auth schema](../Nar-Htaung-Lite.Database/Authentication/schema.sql)
 to it using a database administrator. Use a separate login for the API with SELECT and INSERT
-on that database's `users` table.
+on that database's `users` table and SELECT, INSERT, and DELETE on `auth_sessions`.
+For an existing installation, reapply the schema to add `auth_sessions` before deploying
+the updated API.
 
 From this backend directory in PowerShell 7, create a local key and configure development
 user secrets. Substitute the MySQL connection details for your own database.
@@ -41,6 +44,11 @@ The example listens on loopback for local testing.
 | --- | --- | --- |
 | `POST /api/auth/register` | `{ "email": "listener@example.com", "displayName": "Listener", "password": "sample-local-password" }` | `201` with `id`, `email`, and `displayName` |
 | `POST /api/auth/login` | `{ "email": "listener@example.com", "password": "sample-local-password" }` | `200` with `accessToken`, `tokenType`, `expiresIn` (seconds), and `user` |
+
+Send `"rememberSession": true` with login to receive a `refreshToken`. Send that token
+as `{ "refreshToken": "..." }` to `POST /api/auth/refresh` to obtain an access
+token, or to `POST /api/auth/logout` to revoke the session. The app requires the
+account server to be reachable when signing out.
 
 Invalid registration returns `400`, duplicate emails return `409`, and invalid
 credentials return `401`. The two endpoints share a local IP rate limit.

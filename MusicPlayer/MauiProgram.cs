@@ -37,7 +37,7 @@ namespace MusicPlayer
             builder.Services.AddSingleton<Services.SharingService>(sp =>
                 new Services.RemoteSharingService(sp.GetRequiredKeyedService<HttpClient>("sharing"),
 #if ANDROID
-                    SharingUri("SharingAuthUrl") ?? new Uri("http://10.1.40.253:5085"),
+                    SharingUri("SharingAuthUrl") ?? new Uri("http://10.1.40.188:5085"),
 #else
                     SharingUri("SharingAuthUrl") ?? new Uri("http://127.0.0.1:5085"),
 #endif

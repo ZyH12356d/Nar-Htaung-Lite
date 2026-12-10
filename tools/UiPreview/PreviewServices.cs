@@ -153,13 +153,15 @@ public class PlayerService : INotifyPropertyChanged, IDisposable
 }
 public class DownloadService
 {
+    private readonly LibraryService _library;
     public ObservableCollection<DownloadItem> Downloads { get; } = new();
     public event Action? DownloadsChanged;
     public int ActiveDownloadCount => Downloads.Count(d => d.IsPending);
     public string NotificationWarning => string.Empty;
     public void RefreshPreview() => DownloadsChanged?.Invoke();
-    public DownloadService()
+    public DownloadService(LibraryService library)
     {
+        _library = library;
         var songs = Fixtures.Songs();
         for (var i = 0; i < 6; i++)
             Downloads.Add(new DownloadItem { Title = songs[i].Title, Author = songs[i].Author, ThumbnailUrl = songs[i].ArtworkSource, VideoId = "jNQXAC9IVRw", Progress = i == 0 ? 63 : i == 4 ? 38 : 0, Status = i switch { 0 => DownloadStatus.Downloading, 1 => DownloadStatus.Completed, 2 => DownloadStatus.Waiting, 3 => DownloadStatus.Failed, 4 => DownloadStatus.Paused, _ => DownloadStatus.Cancelled }, ErrorMessage = i == 3 ? "Getting audio streams: This video is unavailable. Try another track or retry later." : "" });
@@ -173,17 +175,43 @@ public class DownloadService
     public void CancelAll() { foreach (var item in Downloads.Where(d => d.CanCancel).ToArray()) Cancel(item); }
     public void Retry(DownloadItem item) { item.Status = DownloadStatus.Waiting; item.ErrorMessage = ""; DownloadsChanged?.Invoke(); }
     public Task<int> EnqueueAsync(IVideo video, IEnumerable<string>? collectionIds = null) => EnqueueManyAsync(new[] { video }, collectionIds);
-    public Task<int> EnqueueManyAsync(IEnumerable<IVideo> videos, IEnumerable<string>? collectionIds = null)
+    public Task<int> EnqueueManyAsync(IEnumerable<IVideo> videos, IEnumerable<string>? collectionIds = null) =>
+        Task.FromResult(EnqueueTracks(videos.Select(video => (video.Id.Value, video.Title, video.Author.ChannelTitle)),
+            collectionIds?.ToArray() ?? Array.Empty<string>()));
+
+    public async Task<DownloadEnqueueResult> EnqueueSharedAsync(IEnumerable<string> videoIds,
+        IReadOnlyDictionary<string, IVideo> knownVideos, IEnumerable<string>? collectionIds = null)
+    {
+        var ids = videoIds.Distinct().ToArray();
+        var destinations = collectionIds?.ToArray() ?? Array.Empty<string>();
+        var saved = _library.Songs.Where(song => ids.Contains(song.VideoId))
+            .DistinctBy(song => song.VideoId).ToDictionary(song => song.VideoId);
+        if (saved.Count > 0)
+            foreach (var destination in destinations)
+                await _library.AddSongsToCollectionAsync(destination, saved.Values.Select(song => song.FilePath));
+        var added = EnqueueTracks(ids.Where(id => !saved.ContainsKey(id)).Select(id =>
+        {
+            var video = knownVideos.GetValueOrDefault(id);
+            return (id, video?.Title ?? "Shared track", video?.Author.ChannelTitle ?? string.Empty);
+        }), destinations);
+        return new(added, saved.Count, ids.Length - saved.Count - added);
+    }
+
+    private int EnqueueTracks(IEnumerable<(string Id, string Title, string Author)> tracks, IReadOnlyList<string> destinations)
     {
         var added = 0;
-        foreach (var video in videos.DistinctBy(v => v.Id.Value))
+        foreach (var track in tracks.DistinctBy(t => t.Id))
         {
-            if (Downloads.Any(d => d.VideoId == video.Id.Value && d.IsPending)) continue;
-            Downloads.Insert(0, new DownloadItem { VideoId = video.Id.Value, Title = video.Title, Author = video.Author.ChannelTitle, CollectionIds = collectionIds?.ToArray() ?? Array.Empty<string>(), Status = DownloadStatus.Waiting });
+            if (Downloads.FirstOrDefault(d => d.VideoId == track.Id && d.IsPending) is { } active)
+            {
+                active.CollectionIds = active.CollectionIds.Concat(destinations).Distinct().ToArray();
+                continue;
+            }
+            Downloads.Insert(0, new DownloadItem { VideoId = track.Id, Title = track.Title, Author = track.Author, CollectionIds = destinations, Status = DownloadStatus.Waiting });
             added++;
         }
         DownloadsChanged?.Invoke();
-        return Task.FromResult(added);
+        return added;
     }
 }
 public static class Fixtures

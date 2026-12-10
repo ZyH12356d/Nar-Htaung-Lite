@@ -29,6 +29,40 @@ public sealed class AuthStore(MySqlDataSource dataSource)
         }
     }
 
+    public async Task CreateSessionAsync(string userId, byte[] tokenHash, CancellationToken cancellationToken)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "INSERT INTO auth_sessions (token_hash, user_id) VALUES (@hash, @id)";
+        command.Parameters.AddWithValue("@hash", tokenHash);
+        command.Parameters.AddWithValue("@id", userId);
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    public async Task<(string Id, string Email, string DisplayName)?> FindSessionAsync(byte[] tokenHash, CancellationToken cancellationToken)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT u.id, u.email, u.display_name FROM auth_sessions s
+            JOIN users u ON u.id = s.user_id WHERE s.token_hash = @hash
+            """;
+        command.Parameters.AddWithValue("@hash", tokenHash);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        return await reader.ReadAsync(cancellationToken)
+            ? (reader.GetString(0), reader.GetString(1), reader.GetString(2))
+            : null;
+    }
+
+    public async Task DeleteSessionAsync(byte[] tokenHash, CancellationToken cancellationToken)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "DELETE FROM auth_sessions WHERE token_hash = @hash";
+        command.Parameters.AddWithValue("@hash", tokenHash);
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
     public async Task<Account?> FindAsync(string email, CancellationToken cancellationToken)
     {
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);

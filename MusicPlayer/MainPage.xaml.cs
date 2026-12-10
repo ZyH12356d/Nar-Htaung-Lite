@@ -13,6 +13,9 @@ namespace MusicPlayer
         private void OnBlazorWebViewInitialized(object? sender, Microsoft.AspNetCore.Components.WebView.BlazorWebViewInitializedEventArgs e)
         {
 #if ANDROID
+            if (OperatingSystem.IsAndroidVersionAtLeast(26))
+                e.WebView.ImportantForAutofill = global::Android.Views.ImportantForAutofill.Yes;
+
             e.WebView.SetBackgroundColor(global::Android.Graphics.Color.Rgb(16, 21, 20));
 #endif
         }

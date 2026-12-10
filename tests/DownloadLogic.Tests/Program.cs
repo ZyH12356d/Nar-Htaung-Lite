@@ -64,6 +64,7 @@ var tests = new (string Name, Func<Task> Run)[]
     ("Download views put the current transfer first, keep FIFO order, and move completion to Saved", DownloadPresentationRegression.OrderingAsync),
     ("Fast downloads coalesce progress while the UI is busy without losing completion", DownloadPresentationRegression.ProgressBacklogAsync),
     ("Individual and playlist downloads reuse SQLite video IDs after completion, history clearing, and restart", DownloadControlRegression.SavedVideoReuseAsync),
+    ("Shared downloads queue before metadata and distinguish saved tracks from queued tracks", DownloadControlRegression.SharedTracksQueueBeforeMetadataAsync),
     ("Retrying an older failure reuses audio saved by a later download", DownloadControlRegression.RetrySavedVideoAsync),
     ("Pause preserves bytes and resume seeks forward without losing collections", DownloadControlRegression.PauseResumeAsync),
     ("Long Unicode download titles keep full metadata with short unique names and remain deletable", DownloadControlRegression.LongTitlesAsync),

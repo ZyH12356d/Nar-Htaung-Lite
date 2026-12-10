@@ -32,7 +32,7 @@
     }
     else
     {
-        <div class="sharing-account"><span class="sharing-avatar"><AppIcon Name="user" Size="22" /></span><div><span class="muted">Sharing as</span><strong>@SharingState.User.Name</strong></div><button class="text-button" @onclick="SignOut">Sign out</button></div>
+        <div class="sharing-account"><span class="sharing-avatar"><AppIcon Name="user" Size="22" /></span><div><span class="muted">Sharing as</span><strong>@SharingState.User.Name</strong></div><button class="text-button" @onclick="SignOut" disabled="@_signingOut">Sign out</button></div>
         <div class="section-heading collection-shelves-heading"><h2>Your codes <span class="count-label">@_collections.Count</span></h2><a class="text-button" href="/album">Go to collections<AppIcon Name="arrow" Size="16" /></a></div>
         @if (_loading)
         {
@@ -89,7 +89,7 @@
     private SharedCollection? _editing, _deleting, _preview;
     private IReadOnlyList<SharedCollection> _collections = Array.Empty<SharedCollection>();
     private readonly CancellationTokenSource _lifetime = new();
-    private bool _loading, _loadFailed, _deleteBusy;
+    private bool _loading, _loadFailed, _deleteBusy, _signingOut;
     private static string Count(int count) => $"{count} {(count == 1 ? "song" : "songs")}";
     protected override async Task OnInitializedAsync()
     {
@@ -129,10 +129,14 @@
         StateHasChanged();
     });
 
-    private void SignOut()
+    private async Task SignOut()
     {
+        if (_signingOut) return;
         _notice = _error = _deleteError = "";
-        SharingState.SignOut();
+        _signingOut = true;
+        try { await SharingState.SignOutAsync(); }
+        catch (SharingException ex) { _error = ex.Message; }
+        finally { _signingOut = false; }
     }
     private async Task ShareUpdated()
     {

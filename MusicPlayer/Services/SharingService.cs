@@ -12,7 +12,9 @@ public abstract class SharingService
     protected void NotifyChanged() => Changed?.Invoke();
 
     public abstract Task SignInAsync(string email, string password, string? displayName);
-    public abstract void SignOut();
+    public virtual Task RestoreAsync() => Task.CompletedTask;
+    public abstract Task SignOutAsync();
+    public virtual void CommitPasswordAutofill() { }
     public abstract Task<IReadOnlyList<SharedCollection>> ListAsync(CancellationToken cancellationToken);
     public abstract Task<SharedCollection> SaveAsync(string? code, string collectionId, string name,
         IReadOnlyList<SharedTrack> tracks, string requestId);

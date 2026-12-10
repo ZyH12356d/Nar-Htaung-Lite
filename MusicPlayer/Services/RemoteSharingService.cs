@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using NarHtaungLite.Models.Authentication;
 
@@ -8,10 +10,34 @@ namespace MusicPlayer.Services;
 
 internal sealed class RemoteSharingService(HttpClient http, Uri authBase, Uri? workerBase) : SharingService
 {
-    private Session? _session;
+    private readonly string _storageKey = "sharing-session-" + Convert.ToHexString(
+        SHA256.HashData(Encoding.UTF8.GetBytes(authBase.GetLeftPart(UriPartial.Authority))));
+    private readonly SemaphoreSlim _sessionLock = new(1, 1);
+    private SavedSession? _saved;
+    private AccessSession? _access;
+    private bool _restored;
 
-    public override SharingUser? User =>
-        _session is { } current && current.ExpiresAt > DateTimeOffset.UtcNow ? current.User : null;
+    public override SharingUser? User => _saved?.User;
+
+    public override async Task RestoreAsync()
+    {
+        await _sessionLock.WaitAsync();
+        try
+        {
+            if (_restored) return;
+            try
+            {
+                var json = await SecureStorage.Default.GetAsync(_storageKey);
+                if (json is not null) _saved = JsonSerializer.Deserialize<SavedSession>(json);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"Could not restore the sharing session ({ex.GetType().Name}).");
+            }
+            _restored = true;
+        }
+        finally { _sessionLock.Release(); }
+    }
 
     public override async Task SignInAsync(string email, string password, string? displayName)
     {
@@ -31,23 +57,104 @@ internal sealed class RemoteSharingService(HttpClient http, Uri authBase, Uri? w
 
         using var loginRequest = new HttpRequestMessage(HttpMethod.Post, new Uri(authBase, "/api/auth/login"))
         {
-            Content = JsonContent.Create(new LoginRequest(email, password))
+            Content = JsonContent.Create(new LoginRequest(email, password, RememberSession: true))
         };
         using var response = await SendAsync(loginRequest, "the local account API");
         if (response.StatusCode == HttpStatusCode.Unauthorized)
             throw new SharingException("Invalid email or password.");
         EnsureSuccess(response, "Sign-in couldn’t finish.");
         var login = await ReadAsync<LoginResponse>(response);
-        _session = new(new(login.User.Id, login.User.DisplayName), login.AccessToken,
-            DateTimeOffset.UtcNow.AddSeconds(login.ExpiresIn));
+        if (string.IsNullOrEmpty(login.RefreshToken))
+            throw new SharingException("The account server needs an update before this app can sign in.");
+
+        await _sessionLock.WaitAsync();
+        try
+        {
+            var saved = new SavedSession(new(login.User.Id, login.User.DisplayName), login.RefreshToken);
+            try { await SecureStorage.Default.SetAsync(_storageKey, JsonSerializer.Serialize(saved)); }
+            catch (Exception) { throw new SharingException("Couldn’t save your sign-in securely on this device."); }
+            _saved = saved;
+            _access = CreateAccessSession(login);
+            _restored = true;
+        }
+        finally { _sessionLock.Release(); }
         NotifyChanged();
     }
 
-    public override void SignOut()
+    public override async Task SignOutAsync()
     {
-        _session = null;
+        await _sessionLock.WaitAsync();
+        try
+        {
+            if (_saved is not { } saved) return;
+            using var request = CreateSessionRequest("/api/auth/logout", saved);
+            using var response = await SendAsync(request, "the account server");
+            EnsureSuccess(response, "Couldn’t sign out. Try again.");
+            ClearSession();
+        }
+        finally { _sessionLock.Release(); }
         NotifyChanged();
     }
+
+    public override void CommitPasswordAutofill()
+    {
+#if ANDROID
+        if (OperatingSystem.IsAndroidVersionAtLeast(26))
+        {
+            using var serviceClass = Java.Lang.Class.FromType(typeof(global::Android.Views.Autofill.AutofillManager));
+            var manager = Platform.CurrentActivity?.GetSystemService(serviceClass)
+                as global::Android.Views.Autofill.AutofillManager;
+            manager?.Commit();
+        }
+#endif
+    }
+
+    private async Task<string> GetAccessTokenAsync(CancellationToken cancellationToken)
+    {
+        await RestoreAsync();
+        await _sessionLock.WaitAsync(cancellationToken);
+        try
+        {
+            if (_saved is not { } saved)
+                throw new SharingException("Sign in to manage shared collections.");
+            if (_access is { } access && access.ExpiresAt > DateTimeOffset.UtcNow.AddSeconds(30))
+                return access.Token;
+
+            using var request = CreateSessionRequest("/api/auth/refresh", saved);
+            using var response = await SendAsync(request, "the account server", cancellationToken);
+            if (response.StatusCode == HttpStatusCode.Unauthorized)
+            {
+                ClearSession();
+                NotifyChanged();
+                throw new SharingException("Your session has ended. Sign in again to manage shared collections.");
+            }
+
+            EnsureSuccess(response, "Couldn’t renew your sign-in. Try again.");
+            _access = CreateAccessSession(await ReadAsync<LoginResponse>(response, cancellationToken));
+            return _access.Token;
+        }
+        finally { _sessionLock.Release(); }
+    }
+
+    private HttpRequestMessage CreateSessionRequest(string path, SavedSession saved) =>
+        new(HttpMethod.Post, new Uri(authBase, path))
+        {
+            Content = JsonContent.Create(new SessionRequest(saved.RefreshToken))
+        };
+
+    private void ClearSession()
+    {
+        try { SecureStorage.Default.Remove(_storageKey); }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Could not remove the revoked sharing session ({ex.GetType().Name}).");
+        }
+        _saved = null;
+        _access = null;
+    }
+
+    private static AccessSession CreateAccessSession(LoginResponse login) =>
+        new(login.AccessToken, DateTimeOffset.UtcNow.AddSeconds(login.ExpiresIn));
 
     public override async Task<IReadOnlyList<SharedCollection>> ListAsync(CancellationToken cancellationToken)
     {
@@ -91,21 +198,16 @@ internal sealed class RemoteSharingService(HttpClient http, Uri authBase, Uri? w
             content?.Dispose();
             throw new SharingException("Collection sharing hasn’t been configured for this build.");
         }
-        var session = _session;
         var path = code is null ? "/api/shares" : "/api/shares/" + Uri.EscapeDataString(code.Trim().ToUpperInvariant());
         using var request = new HttpRequestMessage(method, new Uri(workerBase, path)) { Content = content };
         if (requiresSignIn)
-        {
-            if (User is null || session is null) throw new SharingException("Sign in again to manage shared collections.");
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.Token);
-        }
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", await GetAccessTokenAsync(cancellationToken));
 
         var response = await SendAsync(request, "the sharing service", cancellationToken);
         if (requiresSignIn && response.StatusCode == HttpStatusCode.Unauthorized)
         {
             response.Dispose();
-            if (ReferenceEquals(session, _session)) SignOut();
-            throw new SharingException("Sign in again to manage shared collections.");
+            throw new SharingException("The sharing service couldn’t verify your sign-in. Try again.");
         }
         return response;
     }
@@ -142,7 +244,8 @@ internal sealed class RemoteSharingService(HttpClient http, Uri authBase, Uri? w
         new(response.Code, response.OwnerName, response.SourceCollectionId ?? "", response.Name,
             response.VideoIds.Select(id => new SharedTrack(id)).ToArray());
 
-    private sealed record Session(SharingUser User, string Token, DateTimeOffset ExpiresAt);
+    private sealed record SavedSession(SharingUser User, string RefreshToken);
+    private sealed record AccessSession(string Token, DateTimeOffset ExpiresAt);
     private sealed record ShareResponse(string Code, string OwnerName, string? SourceCollectionId, string Name,
         string[] VideoIds);
 }

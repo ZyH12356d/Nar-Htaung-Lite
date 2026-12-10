@@ -7,6 +7,7 @@ using MusicPlayer.Services;
 using YoutubeExplode;
 using YoutubeExplode.Common;
 using YoutubeExplode.Search;
+using YoutubeExplode.Videos;
 using YoutubeExplode.Videos.Streams;
 
 internal static class DownloadControlRegression
@@ -65,6 +66,45 @@ internal static class DownloadControlRegression
             Directory.EnumerateFiles(test.Root, "*.m4a").Count() == 3 &&
             originalBytes.SequenceEqual(unchangedBytes),
             "Reusing video IDs created duplicate SQLite rows/files or changed existing audio.");
+    }
+
+    public static async Task SharedTracksQueueBeforeMetadataAsync()
+    {
+        var bytes = Audio;
+        var metadata = new SharedVideoHandler();
+        var opened = new ConcurrentQueue<string>();
+        await using var test = new ControlCase((id, token) =>
+        {
+            opened.Enqueue(id);
+            return Task.FromResult(new DownloadSource(new MemoryStream(bytes), bytes.Length, id));
+        }, handler: metadata);
+        await test.Service.EnqueueAsync(Video(First));
+        await test.WaitSettledAsync();
+        var target = await test.Library.CreateCollectionAsync("Shared songs", []);
+        IReadOnlyDictionary<string, IVideo> known = new Dictionary<string, IVideo> { [Third] = Video(Third) };
+        var ids = new[] { First, Second, Second, Third };
+
+        try
+        {
+            var added = await test.Service.EnqueueSharedAsync(ids, known, [target.Id]).WaitAsync(TimeSpan.FromSeconds(5));
+            Check(added == new DownloadEnqueueResult(2, 1, 0), "Shared tracks waited for metadata or miscounted existing audio.");
+            await metadata.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            var repeated = await test.Service.EnqueueSharedAsync(ids, known).WaitAsync(TimeSpan.FromSeconds(5));
+            Check(repeated == new DownloadEnqueueResult(0, 1, 2) && opened.SequenceEqual(new[] { First }),
+                "A repeated share duplicated a queued item or began the next transfer before details arrived.");
+            Check(test.Library.GetCollectionSongs(target.Id).Single().VideoId == First,
+                "Already downloaded audio was skipped when applying the shared collection destination.");
+        }
+        finally { metadata.Release.TrySetResult(); }
+
+        await test.WaitSettledAsync();
+        Check(opened.SequenceEqual(new[] { First, Second, Third }) &&
+            test.Library.Songs.Single(song => song.VideoId == Second).Title == "Resolved shared song" &&
+            test.Library.GetCollectionSongs(target.Id).Count() == 3,
+            "The queue lost track order, resolved metadata, or collection membership.");
+        var saved = await test.Service.EnqueueSharedAsync(ids, new Dictionary<string, IVideo>());
+        Check(saved == new DownloadEnqueueResult(0, 3, 0) && metadata.WatchRequests.SequenceEqual(new[] { Second }),
+            "A fully downloaded share fetched track details again or reported queued songs as saved.");
     }
 
     public static async Task RetrySavedVideoAsync()
@@ -412,16 +452,17 @@ internal static class DownloadControlRegression
     private sealed class ControlCase : IAsyncDisposable
     {
         private readonly DownloadCase _files = new();
-        private readonly HttpClient _http = new(new NotFoundHandler());
+        private readonly HttpClient _http;
         private readonly YoutubeClient _youtube;
         public string Root => _files.Root;
         public LibraryService Library { get; }
         public DownloadService Service { get; }
         public RecordingNotifications Notifications { get; }
         public ControlCase(Func<string, CancellationToken, Task<DownloadSource>> source, RecordingNotifications? notifications = null,
-            Action<string>? prepareFiles = null)
+            Action<string>? prepareFiles = null, HttpMessageHandler? handler = null)
         {
             FileSystem.AppDataDirectory = Root;
+            _http = new HttpClient(handler ?? new NotFoundHandler());
             _youtube = new YoutubeClient(_http);
             var covers = new CoverArtService(_http, NullLogger<CoverArtService>.Instance);
             Library = new LibraryService(covers);
@@ -441,6 +482,33 @@ internal static class DownloadControlRegression
             _files.Dispose();
         }
     }
+    private sealed class SharedVideoHandler : HttpMessageHandler
+    {
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public ConcurrentQueue<string> WatchRequests { get; } = new();
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            if (request.RequestUri?.AbsolutePath != "/watch") return new(HttpStatusCode.NotFound);
+            var id = request.RequestUri.Query.TrimStart('?').Split('&').First(parameter => parameter.StartsWith("v="))[2..];
+            WatchRequests.Enqueue(id);
+            if (id != Second) return new(HttpStatusCode.NotFound);
+            Started.TrySetResult();
+            await Release.Task.WaitAsync(token);
+            return new(HttpStatusCode.OK)
+            {
+                Content = new StringContent($$$"""
+                    <html><head>
+                    <meta property="og:url" content="https://www.youtube.com/watch?v={{{Second}}}">
+                    <meta itemprop="uploadDate" content="2024-05-01">
+                    <script>var ytInitialPlayerResponse = {"playabilityStatus":{"status":"OK"},"videoDetails":{"videoId":"{{{Second}}}","title":"Resolved shared song","author":"Artist","channelId":"UC_x5XG1OV2P6uZZ5FSM9Ttw","lengthSeconds":"180"}};</script>
+                    </head><body><div id="player"></div></body></html>
+                    """)
+            };
+        }
+    }
+
     private sealed class RangeHandler(byte[] bytes) : HttpMessageHandler
     {
         public GatedStream Gate { get; } = new(bytes);

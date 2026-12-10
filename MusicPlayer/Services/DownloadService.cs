@@ -57,7 +57,19 @@ namespace MusicPlayer.Services
 
         public async Task<int> EnqueueManyAsync(IEnumerable<IVideo> videos, IEnumerable<string>? collectionIds = null)
         {
-            var tracks = videos.DistinctBy(v => v.Id.Value).ToArray();
+            var tracks = videos.Select(video => new DownloadRequest(video.Id.Value, video));
+            var result = await EnqueueTracksAsync(tracks, collectionIds);
+            return result.Added;
+        }
+
+        public Task<DownloadEnqueueResult> EnqueueSharedAsync(IEnumerable<string> videoIds,
+            IReadOnlyDictionary<string, IVideo> knownVideos, IEnumerable<string>? collectionIds = null) =>
+            EnqueueTracksAsync(videoIds.Select(id => new DownloadRequest(id, knownVideos.GetValueOrDefault(id))), collectionIds);
+
+        private async Task<DownloadEnqueueResult> EnqueueTracksAsync(IEnumerable<DownloadRequest> requests,
+            IEnumerable<string>? collectionIds)
+        {
+            var tracks = requests.DistinctBy(track => track.VideoId).ToArray();
             var destinations = collectionIds?.Distinct().ToArray() ?? Array.Empty<string>();
             await _libraryService.LoadLibraryAsync();
             var added = 0;
@@ -66,10 +78,10 @@ namespace MusicPlayer.Services
             {
                 var saved = _libraryService.Songs.Where(s => !string.IsNullOrEmpty(s.VideoId))
                     .GroupBy(s => s.VideoId).ToDictionary(g => g.Key, g => g.First());
-                foreach (var video in tracks)
+                foreach (var track in tracks)
                 {
-                    if (saved.TryGetValue(video.Id.Value, out var song)) savedPaths.Add(song.FilePath);
-                    else if (EnqueueCore(video, destinations)) added++;
+                    if (saved.TryGetValue(track.VideoId, out var song)) savedPaths.Add(song.FilePath);
+                    else if (EnqueueCore(track, destinations)) added++;
                 }
                 if (added > 0) _ = PrepareNotificationsAsync();
                 NotifyChanged();
@@ -85,31 +97,35 @@ namespace MusicPlayer.Services
             {
                 await MainThread.InvokeOnMainThreadAsync(() => { _ = ProcessQueueAsync(); });
             }
-            return added;
+            return new(added, savedPaths.Count, tracks.Length - savedPaths.Count - added);
         }
 
         // Called only on the UI thread, including a whole playlist batch in one dispatch.
-        private bool EnqueueCore(IVideo video, IReadOnlyList<string> destinations)
+        private bool EnqueueCore(DownloadRequest track, IReadOnlyList<string> destinations)
         {
-            if (Downloads.FirstOrDefault(d => d.VideoId == video.Id.Value && IsActive(d)) is { } active)
+            if (Downloads.FirstOrDefault(d => d.VideoId == track.VideoId && IsActive(d)) is { } active)
             {
                 active.CollectionIds = active.CollectionIds.Concat(destinations).Distinct().ToArray();
                 return false;
             }
             var item = new DownloadItem
             {
-                VideoId = video.Id.Value,
-                Title = video.Title,
-                Author = video.Author.ChannelTitle,
-                ThumbnailUrl = video.Thumbnails.OrderByDescending(t => t.Resolution.Width).FirstOrDefault()?.Url ?? string.Empty,
-                ThumbnailUrls = video.Thumbnails.OrderByDescending(t => t.Resolution.Width).Select(t => t.Url).ToArray(),
+                VideoId = track.VideoId,
                 CollectionIds = destinations,
                 Status = DownloadStatus.Waiting
             };
+            if (track.Video is { } video) ApplyTrackDetails(item, video);
+            else item.SetTrackDetails("Shared track", string.Empty, Array.Empty<string>(), pending: true);
             item.PropertyChanged += ItemChanged;
             Downloads.Insert(0, item);
             return true;
         }
+
+        private static void ApplyTrackDetails(DownloadItem item, IVideo video) =>
+            item.SetTrackDetails(video.Title, video.Author.ChannelTitle,
+                video.Thumbnails.OrderByDescending(t => t.Resolution.Width).Select(t => t.Url).ToArray());
+
+        private sealed record DownloadRequest(string VideoId, IVideo? Video);
 
         private async Task ProcessQueueAsync()
         {
@@ -169,11 +185,24 @@ namespace MusicPlayer.Services
                     {
                         cancellationToken.ThrowIfCancellationRequested();
                         item.Status = DownloadStatus.Saving;
+                        if (item.NeedsTrackDetails)
+                            item.SetTrackDetails(saved.Title, saved.Author, new[] { saved.ThumbnailUrl });
                         await CompleteItemAsync(item, saved);
                     });
                     return;
                 }
                 cancellationToken.ThrowIfCancellationRequested();
+                if (item.NeedsTrackDetails)
+                {
+                    stage = "Getting track details";
+                    var video = await _youtube.Videos.GetAsync(item.VideoId, cancellationToken);
+                    await MainThread.InvokeOnMainThreadAsync(() =>
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        ApplyTrackDetails(item, video);
+                        NotifyChanged();
+                    });
+                }
                 Directory.CreateDirectory(Path.GetDirectoryName(run.Transfer.Path)!);
                 // Keep the complete title in tags/UI, with a short ASCII storage name regardless of language.
                 var filePath = AudioFilePaths.CreateDownloadPath(_downloadRoot, item.VideoId);

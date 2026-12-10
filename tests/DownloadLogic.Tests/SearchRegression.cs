@@ -87,7 +87,7 @@ public partial class Search : ComponentBase
         var created = await sharing.SaveAsync(null, "collection", "First name", tracks, requestId);
         var edited = await sharing.SaveAsync(created.Code, "collection", "New name", tracks, requestId);
         Check(created.Code == edited.Code, "Editing changed the collection code.");
-        sharing.SignOut();
+        await sharing.SignOutAsync();
 
         Task pending = Task.CompletedTask;
         await MainThread.InvokeOnMainThreadAsync(() =>
@@ -107,7 +107,7 @@ public partial class Search : ComponentBase
             Check(page._sharedCollection is null, "Clearing Search left the shared collection visible.");
             await sharing.SignInAsync("creator@example.com", "unused", null);
             await sharing.DeleteAsync(created.Code);
-            sharing.SignOut();
+            await sharing.SignOutAsync();
             page.searchQuery = created.Code;
             await page.HandleSearch();
             Check(page._sharedCollection is null && page._error.Contains("code isn’t available") && !page.isSearching,

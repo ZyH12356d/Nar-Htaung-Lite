@@ -33,7 +33,12 @@ public sealed class SharingPrototypeService : SharingService
         return Task.CompletedTask;
     }
 
-    public override void SignOut() { _user = null; NotifyChanged(); }
+    public override Task SignOutAsync()
+    {
+        _user = null;
+        NotifyChanged();
+        return Task.CompletedTask;
+    }
 
     public override Task<SharedCollection> SaveAsync(string? code, string collectionId, string name,
         IReadOnlyList<SharedTrack> tracks, string requestId)

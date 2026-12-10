@@ -3,6 +3,7 @@
 @using MusicPlayer.Services
 @inject SharingService Sharing
 @inject NavigationManager Navigation
+@inject IJSRuntime JS
 
 <PageTitle>@(Registering ? "Register" : "Sign in") · Nar Htaung Lite</PageTitle>
 <section class="page account-page">
@@ -16,21 +17,28 @@
         {
             <p class="prototype-note"><AppIcon Name="info" Size="17" />Use sample details in this preview.</p>
         }
-        <form class="account-form" @onsubmit="Continue" @onsubmit:preventDefault="true">
-            @if (Registering)
-            {
-                <div><label class="field-label" for="account-name">Display name</label><input id="account-name" class="collection-name-input" autocomplete="nickname" maxlength="60" required @bind="_name" @bind:event="oninput" /></div>
-            }
-            <div><label class="field-label" for="account-email">Email</label><input id="account-email" class="collection-name-input" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com" required @bind="_email" @bind:event="oninput" /></div>
-            <div><label class="field-label" for="account-password">Password</label><input id="account-password" class="collection-name-input" type="password" autocomplete="@(Registering ? "new-password" : "current-password")" required @bind="_password" @bind:event="oninput" /></div>
-            @if (Registering)
-            {
-                <div><label class="field-label" for="account-confirm">Confirm password</label><input id="account-confirm" class="collection-name-input" type="password" autocomplete="new-password" required @bind="_confirm" @bind:event="oninput" /></div>
-            }
-            @if (_error.Length > 0) { <p class="notice notice-error" role="alert">@_error</p> }
-            <button class="button button-primary" type="submit" disabled="@_submitting">@(_submitting ? "Please wait…" : Registering ? "Create account" : "Sign in")<AppIcon Name="arrow" Size="18" /></button>
-        </form>
-        <p class="account-switch">@(Registering ? "Already have an account?" : "New here?") <a class="text-button" href="@SwitchPath">@(Registering ? "Sign in" : "Create account")</a></p>
+        @if (Sharing.User is not null)
+        {
+            <a class="button button-primary" href="@ReturnPath">Continue as @Sharing.User.Name<AppIcon Name="arrow" Size="18" /></a>
+        }
+        else
+        {
+            <form @key="Registering" @ref="_form" class="account-form" method="post" @onsubmit="Continue" @onsubmit:preventDefault="true">
+                @if (Registering)
+                {
+                    <div><label class="field-label" for="account-name">Display name</label><input id="account-name" name="displayName" class="collection-name-input" autocomplete="nickname" maxlength="60" required /></div>
+                }
+                <div><label class="field-label" for="account-email">Email</label><input id="account-email" name="email" class="collection-name-input" type="email" inputmode="email" autocomplete="username" placeholder="you@example.com" required /></div>
+                <div><label class="field-label" for="account-password">Password</label><input id="account-password" name="password" class="collection-name-input" type="password" autocomplete="@(Registering ? "new-password" : "current-password")" required /></div>
+                @if (Registering)
+                {
+                    <div><label class="field-label" for="account-confirm">Confirm password</label><input id="account-confirm" name="confirmPassword" class="collection-name-input" type="password" autocomplete="new-password" required /></div>
+                }
+                @if (_error.Length > 0) { <p class="notice notice-error" role="alert">@_error</p> }
+                <button class="button button-primary" type="submit" disabled="@_submitting">@(_submitting ? "Please wait…" : Registering ? "Create account" : "Sign in")<AppIcon Name="arrow" Size="18" /></button>
+            </form>
+            <p class="account-switch">@(Registering ? "Already have an account?" : "New here?") <a class="text-button" href="@SwitchPath">@(Registering ? "Sign in" : "Create account")</a></p>
+        }
     </div>
     <p class="account-guest-note"><AppIcon Name="headphones" Size="19" />Listening and downloading collections are always account-free.</p>
     <a class="text-button account-guest-link" href="/">Keep listening as a guest<AppIcon Name="arrow" Size="16" /></a>
@@ -38,7 +46,8 @@
 
 @code {
     [SupplyParameterFromQuery(Name = "collection")] public string? CollectionId { get; set; }
-    private string _name = "", _email = "", _password = "", _confirm = "", _error = "";
+    private ElementReference _form;
+    private string _error = "";
     private bool? _previousMode;
     private bool _submitting;
     private bool Registering => Navigation.ToBaseRelativePath(Navigation.Uri).Split('?')[0] == "register";
@@ -49,24 +58,44 @@
     {
         if (_previousMode == Registering) return;
         _previousMode = Registering;
-        _password = _confirm = _error = "";
+        _error = "";
     }
     private async Task Continue()
     {
         if (_submitting) return;
         _error = "";
-        if (string.IsNullOrWhiteSpace(_email) || string.IsNullOrWhiteSpace(_password) || (Registering && string.IsNullOrWhiteSpace(_name)))
-        { _error = "Fill in all the fields to continue."; return; }
-        if (Registering && _password != _confirm) { _error = "The passwords don’t match."; return; }
         var origin = Navigation.Uri;
+        var registering = Registering;
         _submitting = true;
         try
         {
-            await Sharing.SignInAsync(_email.Trim(), _password, Registering ? _name : null);
-            _password = _confirm = "";
-            if (Navigation.Uri == origin) Navigation.NavigateTo(ReturnPath);
+            await using var module = await JS.InvokeAsync<IJSObjectReference>("import", "./account-form.js");
+            var fields = await module.InvokeAsync<Dictionary<string, string>>("read", _form);
+            if (Navigation.Uri != origin) return;
+            var email = fields.GetValueOrDefault("email");
+            var password = fields.GetValueOrDefault("password");
+            var name = fields.GetValueOrDefault("displayName");
+            if (string.IsNullOrWhiteSpace(email) || string.IsNullOrWhiteSpace(password) ||
+                (registering && string.IsNullOrWhiteSpace(name)))
+            {
+                _error = "Fill in all the fields to continue.";
+                return;
+            }
+            if (registering && password != fields.GetValueOrDefault("confirmPassword"))
+            {
+                _error = "The passwords don’t match.";
+                return;
+            }
+
+            await Sharing.SignInAsync(email.Trim(), password, registering ? name : null);
+            if (Navigation.Uri == origin)
+            {
+                Sharing.CommitPasswordAutofill();
+                Navigation.NavigateTo(ReturnPath);
+            }
         }
         catch (SharingException ex) { _error = ex.Message; }
+        catch (JSException) { _error = "Couldn’t read the sign-in form. Try again."; }
         finally { _submitting = false; }
     }
 }

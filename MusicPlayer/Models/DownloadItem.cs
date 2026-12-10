@@ -28,6 +28,7 @@ namespace MusicPlayer.Models
         public string ThumbnailUrl { get; set; } = string.Empty;
         public IReadOnlyList<string> ThumbnailUrls { get; set; } = Array.Empty<string>();
         public IReadOnlyList<string> CollectionIds { get; set; } = Array.Empty<string>();
+        internal bool NeedsTrackDetails { get; private set; }
         public bool CanPause => Status is DownloadStatus.Waiting or DownloadStatus.Processing or DownloadStatus.Downloading;
         public bool CanResume => Status == DownloadStatus.Paused;
         public bool CanCancel => CanPause || CanResume;
@@ -53,6 +54,16 @@ namespace MusicPlayer.Models
 
         public event PropertyChangedEventHandler? PropertyChanged;
 
+        internal void SetTrackDetails(string title, string author, IReadOnlyList<string> thumbnails, bool pending = false)
+        {
+            Title = title;
+            Author = author;
+            ThumbnailUrls = thumbnails;
+            ThumbnailUrl = thumbnails.FirstOrDefault() ?? string.Empty;
+            NeedsTrackDetails = pending;
+            OnPropertyChanged(nameof(Title));
+        }
+
         protected void OnPropertyChanged([CallerMemberName] string? propertyName = null)
         {
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
@@ -70,4 +81,6 @@ namespace MusicPlayer.Models
             return true;
         }
     }
+
+    public sealed record DownloadEnqueueResult(int Added, int AlreadyDownloaded, int AlreadyQueued);
 }

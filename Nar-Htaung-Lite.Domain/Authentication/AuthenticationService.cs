@@ -1,4 +1,6 @@
 using System.Net.Mail;
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.AspNetCore.Identity;
 using NarHtaungLite.Database.Authentication;
 using NarHtaungLite.Models.Authentication;
@@ -43,8 +45,28 @@ public sealed class AuthenticationService(AuthStore store, IPasswordHasher<Accou
         if (hasher.VerifyHashedPassword(account, account.PasswordHash, request.Password) == PasswordVerificationResult.Failed)
             return null;
 
-        return tokens.Issue(Profile(account));
+        var login = tokens.Issue(Profile(account));
+        if (!request.RememberSession) return login;
+
+        var refreshToken = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+        await store.CreateSessionAsync(account.Id, HashToken(refreshToken), cancellationToken);
+        return login with { RefreshToken = refreshToken };
     }
+
+    public async Task<LoginResponse?> RefreshAsync(SessionRequest request, CancellationToken cancellationToken)
+    {
+        if (request.RefreshToken is not { Length: 64 } token) return null;
+        var user = await store.FindSessionAsync(HashToken(token), cancellationToken);
+        return user is { } profile ? tokens.Issue(new(profile.Id, profile.Email, profile.DisplayName)) : null;
+    }
+
+    public async Task SignOutAsync(SessionRequest request, CancellationToken cancellationToken)
+    {
+        if (request.RefreshToken is { Length: 64 } token)
+            await store.DeleteSessionAsync(HashToken(token), cancellationToken);
+    }
+
+    private static byte[] HashToken(string token) => SHA256.HashData(Encoding.UTF8.GetBytes(token));
 
     private static UserProfile Profile(Account account) => new(account.Id, account.Email, account.DisplayName);
 

@@ -6,7 +6,7 @@
       "environmentVariables": {
         "ASPNETCORE_ENVIRONMENT": "Development"
       },
-      "applicationUrl": "http://10.1.40.253:5085"
+      "applicationUrl": "http://10.1.40.188:5085"
     },
     "IIS Express": {
       "commandName": "IISExpress",
