@@ -16,6 +16,7 @@ async function fixture(t) {
     const sqlite = new DatabaseSync(":memory:");
     t.after(() => sqlite.close());
     sqlite.exec(readFileSync(new URL("../migrations/0001_sharing.sql", import.meta.url), "utf8"));
+    sqlite.exec(readFileSync(new URL("../migrations/0002_collection_downloads.sql", import.meta.url), "utf8"));
     const db = {
         prepare(sql) {
             return {
@@ -89,7 +90,7 @@ test("shares use numeric song IDs, preserve order and only delete orphan songs",
     assert.deepEqual(songs(), [videoA, videoB, videoC, videoD]);
     assert.deepEqual(links(), [[1, 1], [1, 2], [1, 3], [2, 3], [2, 4]]);
     const guest = await call("GET", firstCode.toLowerCase());
-    assert.deepEqual(await guest.json(), { code: firstCode, name: "First", ownerName: "Listener", videoIds: [videoA, videoB, videoC] });
+    assert.deepEqual(await guest.json(), { code: firstCode, name: "First", ownerName: "Listener", videoIds: [videoA, videoB, videoC], downloadCount: 0 });
     assert.equal((await call("DELETE", firstCode, secondOwner)).status, 404);
     assert.equal((await call("PATCH", firstCode, secondOwner, { name: "Other", videoIds: ["eeeeeeeeeee"] })).status, 404);
     assert.deepEqual((await (await call("GET", "", secondOwner)).json()).map(share => share.code), [secondCode]);
@@ -104,6 +105,53 @@ test("shares use numeric song IDs, preserve order and only delete orphan songs",
     assert.deepEqual(songs(), [videoD, videoB]);
     assert.equal((await call("DELETE", secondCode, secondOwner)).status, 204);
     assert.deepEqual(songs(), []);
+});
+
+test("a download receipt counts once and only opted-in shares make the top five", async t => {
+    const { sqlite, call, request, token } = await fixture(t);
+    const auth = await token(owner);
+    const create = async (name, isListed) => (await (await call("POST", "", auth, {
+        ...request(name, [videoA, videoB]), isListed
+    })).json()).code;
+    const download = (code, number, videoId = videoA) => call("POST", code + "/downloads", undefined, {
+        receipt: number.toString(16).padStart(64, "0"), videoId
+    });
+    const top = async () => (await call("GET", "popular")).json();
+    const hidden = await create("Code only", false);
+    const shares = [];
+    for (let index = 0; index < 6; index++) shares.push(await create(`Listed ${index}`, true));
+    assert.deepEqual(await top(), []);
+    assert.equal((await download(shares[0], 1, videoD)).status, 400);
+    assert.equal((await call("POST", shares[0] + "/downloads", undefined, { receipt: "invalid", videoId: videoA })).status, 400);
+    const first = await download(shares[0], 1);
+    assert.equal(first.status, 200);
+    assert.deepEqual(await first.json(), { downloadCount: 1 });
+    assert.deepEqual(await (await download(shares[0], 1, videoB)).json(), { downloadCount: 1 });
+    for (const code of shares.slice(1)) await download(code, 1);
+    await download(shares[0], 2);
+    for (const number of [1, 2, 3]) await download(hidden, number);
+    const ranked = await top();
+    assert.deepEqual(ranked.map(share => share.code), [shares[0], shares[5], shares[4], shares[3], shares[2]]);
+    assert.deepEqual(ranked[0], { code: shares[0], name: "Listed 0", ownerName: "Listener", downloadCount: 2, coverVideoId: videoA });
+    assert.equal((await (await call("GET", hidden)).json()).downloadCount, 3);
+    assert.equal((await (await call("PATCH", shares[0], auth, { name: "Renamed" })).json()).isListed, true);
+    await call("PATCH", shares[0], auth, { name: "Unlisted", isListed: false });
+    assert.ok((await top()).every(share => share.code !== shares[0]));
+    await call("DELETE", shares[0], auth);
+    assert.equal((await download(shares[0], 3)).status, 404);
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS count FROM collection_downloads").get().count, 8);
+});
+
+test("the migration keeps existing collection codes and starts them unlisted at zero", t => {
+    const sqlite = new DatabaseSync(":memory:");
+    t.after(() => sqlite.close());
+    for (const migration of ["0001_sharing.sql", "0002_collection_downloads.sql"]) {
+        sqlite.exec(readFileSync(new URL("../migrations/" + migration, import.meta.url), "utf8"));
+        if (migration === "0001_sharing.sql")
+            sqlite.exec("INSERT INTO collections (code, owner_id, owner_name, source_collection_id, request_id, name) VALUES ('old', 'owner', 'Owner', 'local', 'request', 'Original')");
+    }
+    const row = sqlite.prepare("SELECT code, name, download_count, is_listed FROM collections").get();
+    assert.deepEqual({ ...row }, { code: "old", name: "Original", download_count: 0, is_listed: 0 });
 });
 
 test("expired, wrong-audience and unsigned owner requests cannot write", async t => {

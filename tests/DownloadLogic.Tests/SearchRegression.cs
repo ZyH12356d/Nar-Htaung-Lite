@@ -84,8 +84,9 @@ public partial class Search : ComponentBase
         await sharing.SignInAsync("creator@example.com", "unused", null);
         var tracks = new[] { new SharedTrack("TEST0000000", "A song", "Artist") };
         var requestId = Guid.NewGuid().ToString("N");
-        var created = await sharing.SaveAsync(null, "collection", "First name", tracks, requestId);
-        var edited = await sharing.SaveAsync(created.Code, "collection", "New name", tracks, requestId);
+        var created = await sharing.SaveAsync(null, "collection", "First name", tracks, requestId, isListed: true);
+        await sharing.RecordDownloadAsync(created.Code, tracks[0].VideoId);
+        var edited = await sharing.SaveAsync(created.Code, "collection", "New name", tracks, requestId, isListed: true);
         Check(created.Code == edited.Code, "Editing changed the collection code.");
         await sharing.SignOutAsync();
 
@@ -105,6 +106,13 @@ public partial class Search : ComponentBase
                 "Pasting a valid code did not show the edited collection for a signed-out user.");
             await page.ClearSearch();
             Check(page._sharedCollection is null, "Clearing Search left the shared collection visible.");
+            page.CollectionCode = created.Code;
+            await page.OnParametersSetAsync();
+            Check(page._sharedCollection?.DownloadCount == 1 && page._sharedCollection.Code == created.Code,
+                "Opening a ranked share did not load its current preview and download count.");
+            page.CollectionCode = null;
+            await page.OnParametersSetAsync();
+            Check(page._sharedCollection is null, "Removing the ranked collection link left its preview visible.");
             await sharing.SignInAsync("creator@example.com", "unused", null);
             await sharing.DeleteAsync(created.Code);
             await sharing.SignOutAsync();

@@ -49,22 +49,34 @@ else if (!_loading)
     private readonly CancellationTokenSource _lifetime = new();
     private DiscoveryContent _content = DiscoveryContent.Empty;
     private TrackDownloadPicker? _downloadPicker;
+    private Task? _loadTask;
     private bool _loading = true;
 
-    protected override async Task OnInitializedAsync()
+    protected override Task OnInitializedAsync()
     {
-        var cancellationToken = _lifetime.Token;
         Library.LibraryUpdated += ResultsChanged;
         Downloads.DownloadsChanged += ResultsChanged;
+        return RefreshAsync();
+    }
+
+    public Task RefreshAsync() => _loadTask is { IsCompleted: false } ? _loadTask : _loadTask = LoadPicksAsync();
+
+    private async Task LoadPicksAsync()
+    {
+        var cancellationToken = _lifetime.Token;
         try
         {
             var excluded = Library.Songs.Select(song => song.VideoId)
                 .Concat(Downloads.Downloads.Where(item => item.IsPending).Select(item => item.VideoId))
                 .ToHashSet();
             _content = await Discovery.LoadAsync(cancellationToken, excluded);
-            _loading = false;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
+        finally
+        {
+            _loading = false;
+            if (!cancellationToken.IsCancellationRequested) await InvokeAsync(StateHasChanged);
+        }
     }
 
     private void ResultsChanged() => _ = InvokeAsync(StateHasChanged);

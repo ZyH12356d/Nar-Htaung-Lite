@@ -14,6 +14,16 @@ cascades to its links, and the database deletes a song when its last link is gon
 A collection can contain up to 500 distinct video IDs. The app loads track titles
 from YouTube as needed and uses the existing download queue.
 
+Migration `0002_collection_downloads.sql` adds download counts, a public listing flag
+and per-collection download receipts. Existing codes start at zero and stay unlisted.
+The app’s guest receipt request follows the first successful new audio save. D1 counts
+a repeated receipt once, and a collection deletion removes its receipts. These are
+anonymous per-installation counts.
+
+`GET /api/shares/popular` returns up to five listed collections with positive download
+counts, highest first. The app caches the ranking for five minutes. Apply the migration
+before deploying the updated Worker so existing app builds can continue to use their codes.
+
 ## Run locally
 
 Start the .NET account API using its README. In this directory, put the public PEM

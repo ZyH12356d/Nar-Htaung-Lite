@@ -29,6 +29,7 @@ namespace MusicPlayer.Models
         public IReadOnlyList<string> ThumbnailUrls { get; set; } = Array.Empty<string>();
         public IReadOnlyList<string> CollectionIds { get; set; } = Array.Empty<string>();
         internal bool NeedsTrackDetails { get; private set; }
+        internal Func<string, Task>? OnNewAudioSaved { get; set; }
         public bool CanPause => Status is DownloadStatus.Waiting or DownloadStatus.Processing or DownloadStatus.Downloading;
         public bool CanResume => Status == DownloadStatus.Paused;
         public bool CanCancel => CanPause || CanResume;

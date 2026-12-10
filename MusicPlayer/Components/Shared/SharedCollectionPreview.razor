@@ -13,7 +13,7 @@
         <div>
             <p class="eyebrow">SHARED COLLECTION</p>
             <h2>@Collection.Name</h2>
-            <p class="page-description">By @Collection.OwnerName · @SongCount(Collection.Tracks.Count)</p>
+            <p class="page-description">By @Collection.OwnerName · @SongCount(Collection.Tracks.Count) · @SharingService.FormatDownloadCount(_downloadCount)</p>
         </div>
     </div>
     <div class="shared-download-card">
@@ -115,10 +115,13 @@
     private readonly CancellationTokenSource _lifetime = new();
     private bool _downloadPreview, _resolving, _queueing, _showDownloadsLink, _saveToCollection = true;
     private int _visibleCount, _loadedCount;
+    private long _downloadCount;
     private string _notice = "";
 
     protected override async Task OnInitializedAsync()
     {
+        _downloadCount = Collection.DownloadCount;
+        Sharing.DownloadCountChanged += DownloadCountChanged;
         ToggleAll();
         if (Sharing.IsPreview) _visibleCount = _loadedCount = Collection.Tracks.Count;
         else await LoadMore();
@@ -185,7 +188,10 @@
                     ?? await Library.CreateCollectionAsync(collectionName, Array.Empty<string>());
                 destinations = new[] { collection.Id };
             }
-            var result = await Downloads.EnqueueSharedAsync(ids, _videos, destinations);
+            var code = Collection.Code;
+            var sharing = Sharing;
+            var result = await Downloads.EnqueueSharedAsync(ids, _videos, destinations,
+                videoId => sharing.RecordDownloadAsync(code, videoId));
             _notice = DownloadNotice(result, allSelected);
             _showDownloadsLink = result.Added > 0 || result.AlreadyQueued > 0;
         }
@@ -207,8 +213,19 @@
 
     private void CloseDownload() => _downloadPreview = false;
 
+    private void DownloadCountChanged(string code, long count)
+    {
+        if (!string.Equals(code, Collection.Code, StringComparison.OrdinalIgnoreCase)) return;
+        _ = InvokeAsync(() =>
+        {
+            _downloadCount = count;
+            StateHasChanged();
+        });
+    }
+
     public void Dispose()
     {
+        Sharing.DownloadCountChanged -= DownloadCountChanged;
         _lifetime.Cancel();
         _lifetime.Dispose();
     }

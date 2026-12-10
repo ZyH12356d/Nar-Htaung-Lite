@@ -9,6 +9,10 @@ public partial class Home : IDisposable
     [Inject] private PlayerService PlayerService { get; set; } = default!;
     [Inject] private LibraryService LibraryService { get; set; } = default!;
     private bool _loading = true;
+    private HomeDiscovery? _discovery;
+    private PopularCollections? _popular;
+    private bool _refreshing;
+    private string _refreshStatus = "";
     private string _filter = string.Empty;
     private string Filter
     {
@@ -34,6 +38,19 @@ public partial class Home : IDisposable
         await PlayerService.InitializeAsync();
         ApplyFilter();
         _loading = false;
+    }
+    private async Task RefreshHomeAsync()
+    {
+        if (_loading || _refreshing || _popular is null) return;
+        _refreshing = true;
+        _refreshStatus = "Refreshing Home…";
+        try
+        {
+            var ranking = _popular.RefreshAsync();
+            await Task.WhenAll(ranking, _discovery?.RefreshAsync() ?? Task.CompletedTask);
+            _refreshStatus = await ranking ? "Home refreshed." : "Couldn’t refresh top collections.";
+        }
+        finally { _refreshing = false; }
     }
     private void LibraryChanged() => _ = InvokeAsync(() =>
     {

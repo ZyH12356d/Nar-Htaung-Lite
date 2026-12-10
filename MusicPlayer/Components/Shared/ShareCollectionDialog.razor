@@ -53,6 +53,9 @@
             {
                 <p class="notice notice-error">A share can include up to @SharingService.MaxTracks songs.</p>
             }
+            <label class="playlist-collection-toggle">
+                <input type="checkbox" @bind="_isListed" disabled="@_saving" /> Allow this collection to appear in Top downloads on Home
+            </label>
             @if (_error.Length > 0)
             {
                 <p class="notice notice-error" role="alert">@_error</p>
@@ -81,12 +84,14 @@
     private int _excludedCount;
     private bool _usingSavedTracks;
     private bool _saving;
+    private bool _isListed;
 
     protected override void OnInitialized()
     {
         Library.LibraryUpdated += LibraryChanged;
         _sourceName = Library.Collections.FirstOrDefault(c => c.Id == CollectionId)?.Name ?? "";
         _name = Shared?.Name ?? _sourceName;
+        _isListed = Shared?.IsListed ?? false;
         UpdateTracks();
     }
 
@@ -108,7 +113,7 @@
         _error = "";
         try
         {
-            var saved = await Sharing.SaveAsync(Shared?.Code, CollectionId, _name, _tracks, _requestId);
+            var saved = await Sharing.SaveAsync(Shared?.Code, CollectionId, _name, _tracks, _requestId, _isListed);
             if (Shared is null) _createdCode = saved.Code;
             else await OnSaved.InvokeAsync();
         }

@@ -13,6 +13,12 @@ internal sealed class RemoteSharingService(HttpClient http, Uri authBase, Uri? w
     private readonly string _storageKey = "sharing-session-" + Convert.ToHexString(
         SHA256.HashData(Encoding.UTF8.GetBytes(authBase.GetLeftPart(UriPartial.Authority))));
     private readonly SemaphoreSlim _sessionLock = new(1, 1);
+    private readonly SemaphoreSlim _popularLock = new(1, 1);
+    private readonly SemaphoreSlim _receiptFlushLock = new(1, 1);
+    private readonly object _receiptStorageLock = new();
+    private readonly string _receiptQueueKey = "sharing-downloads-" + Convert.ToHexString(
+        SHA256.HashData(Encoding.UTF8.GetBytes(workerBase?.AbsoluteUri ?? "")));
+    private PopularCache? _popular;
     private SavedSession? _saved;
     private AccessSession? _access;
     private bool _restored;
@@ -164,14 +170,15 @@ internal sealed class RemoteSharingService(HttpClient http, Uri authBase, Uri? w
     }
 
     public override async Task<SharedCollection> SaveAsync(string? code, string collectionId, string name,
-        IReadOnlyList<SharedTrack> tracks, string requestId)
+        IReadOnlyList<SharedTrack> tracks, string requestId, bool isListed = false)
     {
         var ids = tracks.Select(track => track.VideoId).ToArray();
         using var response = await CallWorkerAsync(code is null ? HttpMethod.Post : HttpMethod.Patch, code,
-            JsonContent.Create(new { name, sourceCollectionId = collectionId, videoIds = ids, requestId }), true);
+            JsonContent.Create(new { name, sourceCollectionId = collectionId, videoIds = ids, requestId, isListed }), true);
         if (response.StatusCode == HttpStatusCode.BadRequest)
             throw new SharingException($"Use a name between 1 and 60 characters and share up to {MaxTracks} valid YouTube video IDs.");
         EnsureSuccess(response, "The collection couldn’t be saved.");
+        Volatile.Write(ref _popular, null);
         return FromResponse(await ReadAsync<ShareResponse>(response));
     }
 
@@ -180,6 +187,7 @@ internal sealed class RemoteSharingService(HttpClient http, Uri authBase, Uri? w
         using var response = await CallWorkerAsync(HttpMethod.Delete, code, null, true);
         // A retry may arrive after the first deletion committed.
         if (response.StatusCode != HttpStatusCode.NotFound) EnsureSuccess(response, "The code couldn’t be deleted.");
+        Volatile.Write(ref _popular, null);
     }
 
     public override async Task<SharedCollection?> FindAsync(string code, CancellationToken cancellationToken)
@@ -190,7 +198,96 @@ internal sealed class RemoteSharingService(HttpClient http, Uri authBase, Uri? w
         return FromResponse(await ReadAsync<ShareResponse>(response, cancellationToken));
     }
 
-    private async Task<HttpResponseMessage> CallWorkerAsync(HttpMethod method, string? code, HttpContent? content,
+    public override async Task<IReadOnlyList<PopularSharedCollection>> GetPopularAsync(CancellationToken cancellationToken,
+        bool forceRefresh = false)
+    {
+        await _popularLock.WaitAsync(cancellationToken);
+        try
+        {
+            if (!forceRefresh && Volatile.Read(ref _popular) is { } cached && cached.ExpiresAt > DateTimeOffset.UtcNow)
+                return cached.Collections;
+
+            _ = FlushDownloadReceiptsAsync();
+            using var response = await CallWorkerPathAsync(HttpMethod.Get, "/api/shares/popular", null, false, cancellationToken);
+            EnsureSuccess(response, "Popular collections couldn’t load.");
+            var collections = await ReadAsync<PopularSharedCollection[]>(response, cancellationToken);
+            Volatile.Write(ref _popular, new(collections, DateTimeOffset.UtcNow.AddMinutes(5)));
+            return collections;
+        }
+        finally { _popularLock.Release(); }
+    }
+
+    public override Task RecordDownloadAsync(string code, string videoId)
+    {
+        lock (_receiptStorageLock)
+        {
+            var pending = ReadDownloadReceipts();
+            pending[code.Trim().ToUpperInvariant()] = videoId;
+            Preferences.Set(_receiptQueueKey, JsonSerializer.Serialize(pending));
+        }
+        return FlushDownloadReceiptsAsync();
+    }
+
+    private async Task FlushDownloadReceiptsAsync()
+    {
+        await _receiptFlushLock.WaitAsync();
+        try
+        {
+            KeyValuePair<string, string>[] pending;
+            lock (_receiptStorageLock) pending = ReadDownloadReceipts().ToArray();
+            if (pending.Length == 0 || workerBase is null) return;
+            const string seedKey = "sharing-download-installation";
+            var seed = Preferences.Get(seedKey, "");
+            if (seed.Length == 0)
+            {
+                seed = Guid.NewGuid().ToString("N");
+                Preferences.Set(seedKey, seed);
+            }
+            foreach (var (code, videoId) in pending)
+            {
+                var receipt = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{seed}/{workerBase}/{code}")));
+                using var response = await CallWorkerPathAsync(HttpMethod.Post, SharePath(code) + "/downloads",
+                    JsonContent.Create(new { receipt, videoId }), false);
+                if (response.StatusCode is not (HttpStatusCode.BadRequest or HttpStatusCode.NotFound))
+                {
+                    EnsureSuccess(response, "The download count couldn’t be updated.");
+                    var count = await ReadAsync<DownloadReceiptResponse>(response);
+                    Volatile.Write(ref _popular, null);
+                    NotifyDownloadCountChanged(code, count.DownloadCount);
+                }
+
+                lock (_receiptStorageLock)
+                {
+                    var outstanding = ReadDownloadReceipts();
+                    if (outstanding.GetValueOrDefault(code) == videoId)
+                    {
+                        outstanding.Remove(code);
+                        Preferences.Set(_receiptQueueKey, JsonSerializer.Serialize(outstanding));
+                    }
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Collection download reporting will retry ({ex.GetType().Name}).");
+        }
+        finally { _receiptFlushLock.Release(); }
+    }
+
+    private Dictionary<string, string> ReadDownloadReceipts()
+    {
+        try { return JsonSerializer.Deserialize<Dictionary<string, string>>(Preferences.Get(_receiptQueueKey, "{}")) ?? new(); }
+        catch (JsonException) { return new(); }
+    }
+
+    private static string SharePath(string? code) => code is null ? "/api/shares"
+        : "/api/shares/" + Uri.EscapeDataString(code.Trim().ToUpperInvariant());
+
+    private Task<HttpResponseMessage> CallWorkerAsync(HttpMethod method, string? code, HttpContent? content,
+        bool requiresSignIn, CancellationToken cancellationToken = default) =>
+        CallWorkerPathAsync(method, SharePath(code), content, requiresSignIn, cancellationToken);
+
+    private async Task<HttpResponseMessage> CallWorkerPathAsync(HttpMethod method, string path, HttpContent? content,
         bool requiresSignIn, CancellationToken cancellationToken = default)
     {
         if (workerBase is null)
@@ -198,7 +295,6 @@ internal sealed class RemoteSharingService(HttpClient http, Uri authBase, Uri? w
             content?.Dispose();
             throw new SharingException("Collection sharing hasn’t been configured for this build.");
         }
-        var path = code is null ? "/api/shares" : "/api/shares/" + Uri.EscapeDataString(code.Trim().ToUpperInvariant());
         using var request = new HttpRequestMessage(method, new Uri(workerBase, path)) { Content = content };
         if (requiresSignIn)
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", await GetAccessTokenAsync(cancellationToken));
@@ -242,10 +338,12 @@ internal sealed class RemoteSharingService(HttpClient http, Uri authBase, Uri? w
 
     private static SharedCollection FromResponse(ShareResponse response) =>
         new(response.Code, response.OwnerName, response.SourceCollectionId ?? "", response.Name,
-            response.VideoIds.Select(id => new SharedTrack(id)).ToArray());
+            response.VideoIds.Select(id => new SharedTrack(id)).ToArray(), response.DownloadCount, response.IsListed);
 
     private sealed record SavedSession(SharingUser User, string RefreshToken);
     private sealed record AccessSession(string Token, DateTimeOffset ExpiresAt);
     private sealed record ShareResponse(string Code, string OwnerName, string? SourceCollectionId, string Name,
-        string[] VideoIds);
+        string[] VideoIds, long DownloadCount, bool IsListed);
+    private sealed record DownloadReceiptResponse(long DownloadCount);
+    private sealed record PopularCache(PopularSharedCollection[] Collections, DateTimeOffset ExpiresAt);
 }

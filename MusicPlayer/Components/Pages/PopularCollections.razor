@@ -1,0 +1,85 @@
+@using MusicPlayer.Services
+@implements IDisposable
+@inject SharingService Sharing
+
+<section aria-label="Top downloaded collections">
+    <div class="section-heading">
+        <h2>Top downloaded collections</h2>
+        @if (OnRefresh.HasDelegate)
+        {
+            <button class="text-button" type="button" @onclick="OnRefresh" disabled="@(Refreshing || _loading)"
+                    aria-label="Refresh Home">@(Refreshing ? "Refreshing…" : "Refresh")</button>
+        }
+    </div>
+    @if (_loading)
+    {
+        <p class="muted" role="status">Loading top collections…</p>
+    }
+    else if (_loadFailed && _collections.Count == 0)
+    {
+        <p class="muted">Top collections are unavailable right now.</p>
+    }
+    else if (_collections.Count == 0)
+    {
+        <p class="muted">No ranked collections yet. A listed collection appears after a listener downloads a song from it.</p>
+        <a class="text-button" href="/sharing">Open Shared <AppIcon Name="arrow" Size="15" /></a>
+    }
+    else
+    {
+        @if (_loadFailed)
+        {
+            <p class="muted">Couldn’t refresh the ranking. Showing the last loaded results.</p>
+        }
+        <div class="cover-carousel">
+            @foreach (var collection in _collections)
+            {
+                var artwork = collection.CoverVideoId is { Length: 11 } id ? $"https://i.ytimg.com/vi/{id}/mqdefault.jpg" : null;
+                var downloads = SharingService.FormatDownloadCount(collection.DownloadCount);
+                <a @key="collection.Code" class="album-card" href="@($"/search?code={Uri.EscapeDataString(collection.Code)}")"
+                   aria-label="@($"{collection.Name} by {collection.OwnerName}, {downloads}")">
+                    <span class="album-card-art"><TrackArtwork Source="@artwork" Title="@collection.Name" /></span>
+                    <strong>@collection.Name</strong>
+                    <span title="@collection.OwnerName">@downloads · @collection.OwnerName</span>
+                </a>
+            }
+        </div>
+    }
+</section>
+
+@code {
+    [Parameter] public EventCallback OnRefresh { get; set; }
+    [Parameter] public bool Refreshing { get; set; }
+
+    private readonly CancellationTokenSource _lifetime = new();
+    private IReadOnlyList<PopularSharedCollection> _collections = [];
+    private Task<bool>? _loadTask;
+    private bool _loading = true, _loadFailed;
+
+    protected override Task OnInitializedAsync() => _loadTask = LoadAsync(forceRefresh: false);
+
+    public Task<bool> RefreshAsync() => _loadTask is { IsCompleted: false } ? _loadTask : _loadTask = LoadAsync(forceRefresh: true);
+
+    private async Task<bool> LoadAsync(bool forceRefresh)
+    {
+        var token = _lifetime.Token;
+        try
+        {
+            _collections = await Sharing.GetPopularAsync(token, forceRefresh);
+            _loadFailed = false;
+            return true;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { return false; }
+        catch (SharingException) { _loadFailed = true; return false; }
+        finally
+        {
+            _loading = false;
+            if (!token.IsCancellationRequested) await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    public void Dispose()
+    {
+        _lifetime.Cancel();
+        _lifetime.Dispose();
+    }
+}

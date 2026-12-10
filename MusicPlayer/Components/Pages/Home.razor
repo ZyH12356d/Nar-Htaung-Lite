@@ -2,13 +2,19 @@
 @using MusicPlayer.Models
 <PageTitle>Home · Nar Htaung Lite</PageTitle>
 
-<section class="page home-page">
+<section class="page home-page" data-pull-refresh>
+    <PullToRefresh OnRefresh="RefreshHomeAsync" />
+    <p class="sr-only" role="status">@_refreshStatus</p>
     <div class="page-heading home-heading">
         <div><p class="eyebrow">YOUR PERSONAL SOUNDTRACK</p><h1>Music for<br /><span class="accent-text">your moments.</span></h1><p class="page-description">Your favorites. Saved here. Always with you.</p></div>
         <div class="hero-record" aria-hidden="true"><div><AppIcon Name="wave" Size="36" /></div></div>
     </div>
     <LocalMusicSync />
-    @if (!_loading) { <HomeDiscovery /> }
+    @if (!_loading)
+    {
+        <HomeDiscovery @ref="_discovery" />
+        <PopularCollections @ref="_popular" OnRefresh="RefreshHomeAsync" Refreshing="_refreshing" />
+    }
     @if (_loading)
     {
         <div class="loading-state" role="status"><span class="spinner"></span>Opening your library…</div>

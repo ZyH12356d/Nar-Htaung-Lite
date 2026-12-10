@@ -7,6 +7,11 @@ video IDs and skip synced device music or songs without an ID. For setup, see th
 [sharing Worker](sharing-worker/README.md). The [UI preview](tools/UiPreview/README.md)
 also runs the flow with sample accounts and codes.
 
+The download count credits the first new song saved from a shared collection on each
+app installation. Creators can allow a collection to appear in Home’s swipeable
+**Top downloaded collections** row, which shows up to five ranked collections. Codes
+created before this feature keep their code-only visibility until their owners opt in.
+
 On Android, tap **Sync device music** on Home or Collections to include audio already on
 the device. Permission is requested only by that action. Songs are grouped by folder name;
 these groups can also contain app downloads without copying files into those folders.

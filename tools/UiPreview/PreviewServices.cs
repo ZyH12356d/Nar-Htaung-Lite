@@ -180,7 +180,8 @@ public class DownloadService
             collectionIds?.ToArray() ?? Array.Empty<string>()));
 
     public async Task<DownloadEnqueueResult> EnqueueSharedAsync(IEnumerable<string> videoIds,
-        IReadOnlyDictionary<string, IVideo> knownVideos, IEnumerable<string>? collectionIds = null)
+        IReadOnlyDictionary<string, IVideo> knownVideos, IEnumerable<string>? collectionIds = null,
+        Func<string, Task>? onFirstSaved = null)
     {
         var ids = videoIds.Distinct().ToArray();
         var destinations = collectionIds?.ToArray() ?? Array.Empty<string>();

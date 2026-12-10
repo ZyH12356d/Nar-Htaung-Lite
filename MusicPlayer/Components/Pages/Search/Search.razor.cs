@@ -12,6 +12,7 @@ public partial class Search : IAsyncDisposable
     [Inject] public HttpClient PlaylistHttp { get; set; } = default!;
     [Inject] public Services.LibraryService Library { get; set; } = default!;
     [Inject] public SharingService Sharing { get; set; } = default!;
+    [SupplyParameterFromQuery(Name = "code")] public string? CollectionCode { get; set; }
     private const int PageSize = 15;
     private const int SearchDelayMilliseconds = 350;
     private string searchQuery = string.Empty;
@@ -24,12 +25,26 @@ public partial class Search : IAsyncDisposable
     private CancellationTokenSource? _debounce;
     private Task _cleanupTask = Task.CompletedTask;
     private bool _disposed;
+    private string? _previousCollectionCode;
     protected override async Task OnInitializedAsync()
     {
         DownloadService.DownloadsChanged += DownloadChanged;
         Library.LibraryUpdated += LibraryChanged;
         await Library.LoadLibraryAsync();
         ChooseOfflinePicks();
+    }
+    protected override Task OnParametersSetAsync()
+    {
+        var code = CollectionCode?.Trim();
+        if (code == _previousCollectionCode) return Task.CompletedTask;
+        var previous = _previousCollectionCode;
+        _previousCollectionCode = code;
+        if (SharingService.LooksLikeCode(code ?? ""))
+        {
+            searchQuery = code!;
+            return HandleSearch();
+        }
+        return previous is not null && searchQuery == previous ? ClearSearch() : Task.CompletedTask;
     }
     private void DownloadChanged() => _ = InvokeAsync(StateHasChanged);
     private void LibraryChanged() => _ = InvokeAsync(() =>

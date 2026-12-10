@@ -83,17 +83,24 @@ internal static class DownloadControlRegression
         var target = await test.Library.CreateCollectionAsync("Shared songs", []);
         IReadOnlyDictionary<string, IVideo> known = new Dictionary<string, IVideo> { [Third] = Video(Third) };
         var ids = new[] { First, Second, Second, Third };
+        var reported = new ConcurrentQueue<(string VideoId, bool Saved)>();
+        Task RecordSavedTrack(string id)
+        {
+            reported.Enqueue((id, test.Library.Songs.Any(song => song.VideoId == id)));
+            return Task.CompletedTask;
+        }
 
         try
         {
-            var added = await test.Service.EnqueueSharedAsync(ids, known, [target.Id]).WaitAsync(TimeSpan.FromSeconds(5));
+            var added = await test.Service.EnqueueSharedAsync(ids, known, [target.Id], RecordSavedTrack).WaitAsync(TimeSpan.FromSeconds(5));
             Check(added == new DownloadEnqueueResult(2, 1, 0), "Shared tracks waited for metadata or miscounted existing audio.");
             await metadata.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
-            var repeated = await test.Service.EnqueueSharedAsync(ids, known).WaitAsync(TimeSpan.FromSeconds(5));
+            var repeated = await test.Service.EnqueueSharedAsync(ids, known, onFirstSaved: RecordSavedTrack).WaitAsync(TimeSpan.FromSeconds(5));
             Check(repeated == new DownloadEnqueueResult(0, 1, 2) && opened.SequenceEqual(new[] { First }),
                 "A repeated share duplicated a queued item or began the next transfer before details arrived.");
             Check(test.Library.GetCollectionSongs(target.Id).Single().VideoId == First,
                 "Already downloaded audio was skipped when applying the shared collection destination.");
+            Check(reported.IsEmpty, "Queueing tracks or reusing downloaded audio reported a download.");
         }
         finally { metadata.Release.TrySetResult(); }
 
@@ -102,9 +109,11 @@ internal static class DownloadControlRegression
             test.Library.Songs.Single(song => song.VideoId == Second).Title == "Resolved shared song" &&
             test.Library.GetCollectionSongs(target.Id).Count() == 3,
             "The queue lost track order, resolved metadata, or collection membership.");
-        var saved = await test.Service.EnqueueSharedAsync(ids, new Dictionary<string, IVideo>());
+        var saved = await test.Service.EnqueueSharedAsync(ids, new Dictionary<string, IVideo>(), onFirstSaved: RecordSavedTrack);
         Check(saved == new DownloadEnqueueResult(0, 3, 0) && metadata.WatchRequests.SequenceEqual(new[] { Second }),
             "A fully downloaded share fetched track details again or reported queued songs as saved.");
+        Check(reported.SequenceEqual(new[] { (Second, true) }),
+            "A shared collection should report once, after the first new song has been persisted.");
     }
 
     public static async Task RetrySavedVideoAsync()

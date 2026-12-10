@@ -63,8 +63,14 @@ namespace MusicPlayer.Services
         }
 
         public Task<DownloadEnqueueResult> EnqueueSharedAsync(IEnumerable<string> videoIds,
-            IReadOnlyDictionary<string, IVideo> knownVideos, IEnumerable<string>? collectionIds = null) =>
-            EnqueueTracksAsync(videoIds.Select(id => new DownloadRequest(id, knownVideos.GetValueOrDefault(id))), collectionIds);
+            IReadOnlyDictionary<string, IVideo> knownVideos, IEnumerable<string>? collectionIds = null,
+            Func<string, Task>? onFirstSaved = null)
+        {
+            Func<string, Task>? once = onFirstSaved is null ? null
+                : id => Interlocked.Exchange(ref onFirstSaved, null)?.Invoke(id) ?? Task.CompletedTask;
+            return EnqueueTracksAsync(videoIds.Select(id => new DownloadRequest(id, knownVideos.GetValueOrDefault(id), once)),
+                collectionIds);
+        }
 
         private async Task<DownloadEnqueueResult> EnqueueTracksAsync(IEnumerable<DownloadRequest> requests,
             IEnumerable<string>? collectionIds)
@@ -112,7 +118,8 @@ namespace MusicPlayer.Services
             {
                 VideoId = track.VideoId,
                 CollectionIds = destinations,
-                Status = DownloadStatus.Waiting
+                Status = DownloadStatus.Waiting,
+                OnNewAudioSaved = track.OnNewAudioSaved
             };
             if (track.Video is { } video) ApplyTrackDetails(item, video);
             else item.SetTrackDetails("Shared track", string.Empty, Array.Empty<string>(), pending: true);
@@ -125,7 +132,7 @@ namespace MusicPlayer.Services
             item.SetTrackDetails(video.Title, video.Author.ChannelTitle,
                 video.Thumbnails.OrderByDescending(t => t.Resolution.Width).Select(t => t.Url).ToArray());
 
-        private sealed record DownloadRequest(string VideoId, IVideo? Video);
+        private sealed record DownloadRequest(string VideoId, IVideo? Video, Func<string, Task>? OnNewAudioSaved = null);
 
         private async Task ProcessQueueAsync()
         {
@@ -285,7 +292,7 @@ namespace MusicPlayer.Services
                 await MainThread.InvokeOnMainThreadAsync(async () =>
                 {
                     await _libraryService.AddSongAsync(song);
-                    await CompleteItemAsync(item, song);
+                    await CompleteItemAsync(item, song, newAudio: true);
                 });
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
@@ -316,7 +323,7 @@ namespace MusicPlayer.Services
         }
 
         // Called on the UI thread for both newly downloaded audio and a reused local song.
-        private async Task CompleteItemAsync(DownloadItem item, Song song)
+        private async Task CompleteItemAsync(DownloadItem item, Song song, bool newAudio = false)
         {
             item.ErrorMessage = string.Empty;
             try
@@ -335,7 +342,16 @@ namespace MusicPlayer.Services
                 _logger.LogWarning(ex, "Could not add {VideoId} to its selected collections.", item.VideoId);
             }
             item.Progress = 100;
+            var report = item.OnNewAudioSaved;
+            item.OnNewAudioSaved = null;
             item.Status = DownloadStatus.Completed;
+            if (newAudio && report is not null) _ = ReportSharedDownloadAsync(report, item.VideoId);
+        }
+
+        private async Task ReportSharedDownloadAsync(Func<string, Task> report, string videoId)
+        {
+            try { await report(videoId); }
+            catch (Exception ex) { _logger.LogWarning(ex, "Could not report a completed shared download."); }
         }
 
         private async Task<DownloadSource> OpenSourceAsync(string videoId, CancellationToken cancellationToken)

@@ -1,4 +1,29 @@
 /* Nar Htaung: shared tokens, typography, layouts and controls. */
+html:has([data-pull-refresh]) {
+    overscroll-behavior-y:none
+}
+.pull-refresh-indicator {
+    display:flex;
+    align-items:center;
+    gap:8px;
+    position:fixed;
+    top:env(safe-area-inset-top,0px);
+    left:50%;
+    z-index:60;
+    transform:translate(-50%,var(--pull-offset,0));
+    padding:8px 13px;
+    background:var(--surface-raised);
+    border:1px solid var(--line);
+    border-radius:20px;
+    color:var(--text);
+    font-size:12px;
+    white-space:nowrap;
+    pointer-events:none
+}
+.pull-refresh-indicator[data-pull-state="idle"],
+.pull-refresh-indicator:not([data-pull-state="refreshing"]) .spinner {
+    display:none
+}
 .startup-screen {
     position:fixed;
     inset:0;
