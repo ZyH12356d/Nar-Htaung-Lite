@@ -6,11 +6,15 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../../Nar-Htaung-Lite.Models/Nar-Htaung-Lite.Models.csproj" />
+  </ItemGroup>
+  <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <Compile Include="../../MusicPlayer/Components/Pages/Search/Search.razor.cs" Link="Search.razor.cs" />
     <Compile Include="../../MusicPlayer/Components/Pages/Search/Search.Playlist.cs" Link="Search.Playlist.cs" />
     <Compile Include="../../MusicPlayer/Services/PlaylistReader.cs" Link="PlaylistReader.cs" />
     <Compile Include="../../MusicPlayer/Services/DiscoveryService.cs" Link="DiscoveryService.cs" />
+    <Compile Include="../../MusicPlayer/Services/AppUpdateService.cs" Link="AppUpdateService.cs" />
     <Compile Include="../../MusicPlayer/Services/SharingService.cs" Link="SharingService.cs" />
     <Compile Include="../../tools/UiPreview/SharingPrototypeService.cs" Link="SharingPrototypeService.cs" />
     <Compile Include="../../MusicPlayer/Services/DownloadFile.cs" Link="DownloadFile.cs" />

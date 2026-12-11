@@ -6,6 +6,7 @@ public interface ITrackAudioPlayer : IDisposable
     event EventHandler? PlaybackFailed;
     double Duration { get; }
     double CurrentPosition { get; }
+    bool CanSeek => Duration > 0;
     void Play();
     void Pause();
     void Stop();

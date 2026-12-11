@@ -1,0 +1,38 @@
+@using MusicPlayer.Services
+@inject AppUpdateService Updates
+@implements IDisposable
+
+@if (_availableVersion is { } version)
+{
+    <AppDialog Title="Update available" Eyebrow="" OnClose="Dismiss">
+        <p class="dialog-description">Nar Htaung Lite <strong>@version</strong> is ready to download.</p>
+        <div class="collection-dialog-actions">
+            <button class="button button-secondary" type="button" @onclick="Dismiss" autofocus>Later</button>
+            <a class="button button-primary" href="@AppUpdateService.DownloadPage" target="_blank" rel="noopener"
+               @onclick="Dismiss"><AppIcon Name="download" Size="18" />Download update</a>
+        </div>
+    </AppDialog>
+}
+
+@code {
+    private readonly CancellationTokenSource _lifetime = new();
+    private string? _availableVersion;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        var token = _lifetime.Token;
+        var version = await Updates.CheckAsync(token);
+        if (version is null || token.IsCancellationRequested) return;
+        _availableVersion = version;
+        StateHasChanged();
+    }
+
+    private void Dismiss() => _availableVersion = null;
+
+    public void Dispose()
+    {
+        _lifetime.Cancel();
+        _lifetime.Dispose();
+    }
+}

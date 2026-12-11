@@ -27,8 +27,8 @@
         <ApplicationId>com.companyname.musicplayer</ApplicationId>
 
         <!-- Versions -->
-        <ApplicationDisplayVersion>1.3</ApplicationDisplayVersion>
-        <ApplicationVersion>4</ApplicationVersion>
+        <ApplicationDisplayVersion>2.0</ApplicationDisplayVersion>
+        <ApplicationVersion>5</ApplicationVersion>
         <!-- NuGet requires the same package version for every target framework. -->
         <PackageVersion>$(ApplicationDisplayVersion)</PackageVersion>
 
@@ -82,6 +82,7 @@
         <ProjectReference Include="../Nar-Htaung-Lite.Models/Nar-Htaung-Lite.Models.csproj" />
         <AssemblyMetadata Include="SharingAuthUrl" Value="$(SharingAuthUrl)" Condition="'$(SharingAuthUrl)' != ''" />
         <AssemblyMetadata Include="SharingWorkerUrl" Value="$(SharingWorkerUrl)" Condition="'$(SharingWorkerUrl)' != ''" />
+        <AssemblyMetadata Include="AppUpdateFeedUrl" Value="$(AppUpdateFeedUrl)" Condition="'$(AppUpdateFeedUrl)' != ''" />
         <AssemblyMetadata Include="DiscoveryMyanmarPlaylistId" Value="$(DiscoveryMyanmarPlaylistId)" Condition="'$(DiscoveryMyanmarPlaylistId)' != ''" />
         <AssemblyMetadata Include="DiscoveryGlobalPlaylistId" Value="$(DiscoveryGlobalPlaylistId)" Condition="'$(DiscoveryGlobalPlaylistId)' != ''" />
         <AssemblyMetadata Include="DiscoveryWeeklyPlaylistId" Value="$(DiscoveryWeeklyPlaylistId)" Condition="'$(DiscoveryWeeklyPlaylistId)' != ''" />

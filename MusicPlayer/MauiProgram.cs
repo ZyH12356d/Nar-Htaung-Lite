@@ -1,5 +1,6 @@
 using System.Reflection;
 using Microsoft.Extensions.Logging;
+using NarHtaungLite.Models.Updates;
 
 namespace MusicPlayer
 {
@@ -34,6 +35,32 @@ namespace MusicPlayer
             builder.Services.AddSingleton<MusicPlayer.Services.NavigationService>();
             builder.Services.AddSingleton<MusicPlayer.Services.LibraryService>();
             builder.Services.AddSingleton<Services.LocalMusicSyncService>();
+            var authServer = SharingUri("SharingAuthUrl") ??
+#if ANDROID
+                new Uri("http://nar-htaung-api.runasp.net");
+#else
+                new Uri("http://nar-htaung-api.runasp.net");
+#endif
+            builder.Services.AddKeyedSingleton<HttpClient>("app-updates", (_, _) =>
+                new HttpClient { Timeout = TimeSpan.FromSeconds(6), MaxResponseContentBufferSize = 64 * 1024 });
+            builder.Services.AddSingleton(sp => new Services.AppUpdateService(
+                sp.GetRequiredKeyedService<HttpClient>("app-updates"),
+#if ANDROID
+                UpdatePlatform.Android,
+#elif WINDOWS
+                UpdatePlatform.Windows,
+#else
+                null,
+#endif
+                AppInfo.Current.VersionString,
+#if ANDROID
+                int.TryParse(AppInfo.Current.BuildString, out var versionCode) ? versionCode : null,
+#else
+                null,
+#endif
+                Uri.TryCreate(BuildSetting("AppUpdateFeedUrl"), UriKind.Absolute, out var releaseFeed) &&
+                    (releaseFeed.Scheme == "https" || (releaseFeed.Scheme == "http" && releaseFeed.IsLoopback)) ? releaseFeed : null,
+                backend: authServer));
             builder.Services.AddSingleton(sp =>
             {
                 var youtube = sp.GetRequiredService<YoutubeExplode.YoutubeClient>();
@@ -49,12 +76,7 @@ namespace MusicPlayer
             });
             builder.Services.AddSingleton<Services.SharingService>(sp =>
                 new Services.RemoteSharingService(sp.GetRequiredKeyedService<HttpClient>("sharing"),
-#if ANDROID
-                    SharingUri("SharingAuthUrl") ?? new Uri("http://10.1.40.188:5085"),
-#else
-                    SharingUri("SharingAuthUrl") ?? new Uri("http://127.0.0.1:5085"),
-#endif
-                    SharingUri("SharingWorkerUrl")));
+                    authServer, SharingUri("SharingWorkerUrl")));
             builder.Services.AddKeyedSingleton<HttpClient>("sharing", (_, _) =>
                 new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(20) });
             // Keep cancellable lyrics traffic off AndroidMessageHandler's native
@@ -76,6 +98,12 @@ namespace MusicPlayer
             builder.Services.AddSingleton<Services.IPlaybackFocus, Platforms.Android.AndroidPlaybackFocus>();
             builder.Services.AddSingleton<MusicPlayer.Services.IMediaNotificationService, MusicPlayer.Platforms.Android.MediaNotificationService>();
             builder.Services.AddSingleton<MusicPlayer.Services.IDownloadNotificationService, MusicPlayer.Platforms.Android.DownloadNotificationService>();
+#elif WINDOWS
+            builder.Services.AddSingleton<Services.ILocalAudioSource, Services.UnsupportedLocalAudioSource>();
+            builder.Services.AddSingleton<Services.IPlaybackFocus, Platforms.Windows.WindowsPlaybackFocus>();
+            builder.Services.AddSingleton<Services.IMediaNotificationService>(sp =>
+                new Platforms.Windows.WindowsMediaNotificationService(() => sp.GetRequiredService<Services.PlayerService>()));
+            builder.Services.AddSingleton<Services.IDownloadNotificationService, Services.StubDownloadNotificationService>();
 #else
             builder.Services.AddSingleton<Services.ILocalAudioSource, Services.UnsupportedLocalAudioSource>();
             builder.Services.AddSingleton<MusicPlayer.Services.IMediaNotificationService, MusicPlayer.Services.StubMediaNotificationService>();

@@ -20,6 +20,7 @@ namespace Plugin.Maui.Audio
         event EventHandler? PlaybackEnded;
         double Duration { get; }
         double CurrentPosition { get; }
+        bool CanSeek { get; }
         double Volume { get; set; }
         bool IsPlaying { get; }
         void Play();

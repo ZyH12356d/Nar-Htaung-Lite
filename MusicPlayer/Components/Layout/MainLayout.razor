@@ -26,6 +26,7 @@ else
     <main class="main-content" id="main-content" inert="@PlayerService.IsPlayerExpanded">@Body</main>
     <div class="bottom-nav-container" inert="@(PlayerService.IsPlayerExpanded || IsPlayerRoute)"><NavMenu /></div>
     @if (!IsPlayerRoute) { <PlayerOverlay /> }
+    <AppUpdatePrompt />
 </div>
 }
 

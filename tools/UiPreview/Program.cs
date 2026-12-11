@@ -29,6 +29,7 @@ builder.Services.AddScoped(_ => new LyricsCache(Path.Combine(Path.GetTempPath(),
 builder.Services.AddScoped(_ => new LrclibClient(new HttpClient(new PreviewLyricsHandler()), "NarHtaungLite-UiPreview/1.0 (https://github.com/ZyH12356d/Nar-Htaung-Lite)"));
 builder.Services.AddScoped(sp => new LyricsService(sp.GetRequiredService<LrclibClient>(), sp.GetRequiredService<LyricsCache>()));
 builder.Services.AddScoped(_ => new HttpClient(new PreviewHttpHandler()));
+builder.Services.AddScoped(sp => new AppUpdateService(sp.GetRequiredService<HttpClient>(), null, ""));
 builder.Services.AddScoped(sp => new YoutubeClient(sp.GetRequiredService<HttpClient>()));
 var app = builder.Build();
 var root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../MusicPlayer/wwwroot"));

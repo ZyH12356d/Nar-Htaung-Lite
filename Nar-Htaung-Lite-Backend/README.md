@@ -56,3 +56,26 @@ The access token is valid for 15 minutes. It uses RS256, issuer `nar-htaung-lite
 audience `nar-htaung-lite-api`, the stable MySQL user ID as its `sub` claim, and the
 display name as its `name` claim. The [sharing Worker](../sharing-worker/README.md)
 verifies tokens using the public PEM.
+
+## App update check
+
+The app calls `GET /api/updates` on the same server it uses for sign-in. This route
+is public and makes no MySQL queries. For example, against the local backend:
+
+```powershell
+Invoke-RestMethod 'http://127.0.0.1:5085/api/updates?platform=android&version=1.3&versionCode=4'
+```
+
+Use `platform=android` or `platform=windows` and send the installed `version`.
+Android can also include the installed `versionCode`. The response includes
+`updateAvailable`, `latestVersion`, and `downloadUrl` for the public download page.
+When no installer has been published for that platform, `updateAvailable` is
+`false` and `latestVersion` is `null`. Invalid parameters return `400` and an
+unavailable release manifest returns `503`.
+
+The backend compares against the [published release manifest](https://nar-htaung-website.vercel.app/release.json)
+and caches it for five minutes per backend instance. Publish release metadata
+with the website to announce a new release. For testing, `AppUpdates__ManifestUrl`
+can point to an HTTPS or loopback HTTP fixture. Set `SharingAuthUrl` when building
+the app to use your deployed backend URL. The app checks once per launch and uses
+the public release manifest directly if the backend endpoint is unavailable.

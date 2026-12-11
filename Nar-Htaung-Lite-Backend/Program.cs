@@ -2,6 +2,7 @@ using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Identity;
 using MySqlConnector;
 using NarHtaungLite.Backend.Endpoints.Authentication;
+using NarHtaungLite.Backend.Endpoints.Updates;
 using NarHtaungLite.Database.Authentication;
 using NarHtaungLite.Domain.Authentication;
 
@@ -18,6 +19,12 @@ builder.Services.AddSingleton<IPasswordHasher<Account>, PasswordHasher<Account>>
 builder.Services.Configure<PasswordHasherOptions>(options => options.IterationCount = 210_000);
 builder.Services.AddSingleton(new AccessTokens(keyPath));
 builder.Services.AddSingleton<AuthenticationService>();
+builder.Services.AddSingleton<AppReleaseFeed>();
+builder.Services.AddHttpClient(AppReleaseFeed.ClientName, http =>
+{
+    http.Timeout = TimeSpan.FromSeconds(4);
+    http.MaxResponseContentBufferSize = 64 * 1024;
+});
 builder.Services.AddProblemDetails();
 builder.Services.AddRateLimiter(options =>
 {
@@ -38,4 +45,5 @@ app.UseRateLimiter();
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
 
 app.MapAuthenticationEndpoints();
+app.MapAppUpdateEndpoint();
 app.Run();

@@ -24,6 +24,7 @@ public class PlayerService : INotifyPropertyChanged, IDisposable
     private Song? _currentSong;
     private bool _isPlaying, _isShuffle, _isRepeat, _isPlayerExpanded, _initialized, _disposed;
     private double _currentPosition, _duration, _resumePosition;
+    private double _pendingResumePosition;
     private int _progressUpdateQueued;
     private bool _ducked;
     private Task? _initialization;
@@ -179,21 +180,19 @@ public class PlayerService : INotifyPropertyChanged, IDisposable
             // Drop the previous source even if the new file cannot be opened or decoded.
             if (IsShuffle) _playedInShuffle.Add(song.FilePath);
             CurrentSong = song;
-            Duration = CurrentPosition = _resumePosition = 0;
+            Duration = 0;
+            _pendingResumePosition = double.IsFinite(resumeAt) ? Math.Max(0, resumeAt) : 0;
             Preferences.Set("LastSongPath", song.FilePath);
-            Preferences.Set("LastSongPosition", 0.0);
+            SavePosition(_pendingResumePosition);
             if (song.IsLocal) _audioPlayer = _localAudio.CreatePlayer(song.FilePath);
             else
             {
                 _audioStream = new FileStream(song.FilePath, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
-                _audioPlayer = new PluginTrackAudioPlayer(CreateDownloadPlayer(_audioStream));
+                _audioPlayer = CreateDownloadPlayer(_audioStream);
             }
             _audioPlayer.PlaybackEnded += OnPlaybackEnded;
             _audioPlayer.PlaybackFailed += OnPlaybackFailed;
-            Duration = _audioPlayer.Duration;
-            CurrentPosition = resumeAt > 0 && resumeAt < Duration ? resumeAt : 0;
-            if (CurrentPosition > 0) _audioPlayer.Seek(CurrentPosition);
-            Preferences.Set("LastSongPosition", CurrentPosition);
+            UpdateDuration(_audioPlayer);
             StartNativePlayback();
             _notificationService.UpdateMetadata(song.Title, song.Author, song.NotificationArtwork, Duration);
             _notificationService.UpdatePlaybackStatus(IsPlaying, CurrentPosition);
@@ -211,16 +210,19 @@ public class PlayerService : INotifyPropertyChanged, IDisposable
         }
     }
 
-    private IAudioPlayer CreateDownloadPlayer(Stream stream)
+    private ITrackAudioPlayer CreateDownloadPlayer(Stream stream)
     {
 #if ANDROID
-        return _audioManager.CreatePlayer(stream, new AudioPlayerOptions
+        return new PluginTrackAudioPlayer(_audioManager.CreatePlayer(stream, new AudioPlayerOptions
         {
             AudioUsageKind = global::Android.Media.AudioUsageKind.Media,
             AudioContentType = global::Android.Media.AudioContentType.Music
-        });
+        }));
+#elif WINDOWS
+        return new Platforms.Windows.WindowsTrackAudioPlayer(stream,
+            _notificationService as Platforms.Windows.WindowsMediaNotificationService);
 #else
-        return _audioManager.CreatePlayer(stream);
+        return new PluginTrackAudioPlayer(_audioManager.CreatePlayer(stream));
 #endif
     }
 
@@ -234,6 +236,7 @@ public class PlayerService : INotifyPropertyChanged, IDisposable
             return;
         }
 
+        RestorePendingPosition(player);
         player.SetVolume(_ducked ? DuckedVolume : 1);
         player.Play();
         PlaybackError = "";
@@ -260,21 +263,25 @@ public class PlayerService : INotifyPropertyChanged, IDisposable
                     player.SetVolume(_ducked ? DuckedVolume : 1);
                     break;
                 case PlaybackInterruption.FocusLost:
-                case PlaybackInterruption.OutputDisconnected:
                     PauseNativePlayback(player);
+                    break;
+                case PlaybackInterruption.OutputDisconnected:
+                    PauseNativePlayback(player, outputDisconnected: true);
                     break;
             }
         }
         catch (Exception ex) { HandleNativePlaybackFailure(ex); }
     });
 
-    private void PauseNativePlayback(ITrackAudioPlayer player)
+    private void PauseNativePlayback(ITrackAudioPlayer player, bool outputDisconnected = false)
     {
         player.Pause();
         _progressTimer.Stop();
         IsPlaying = false;
-        CurrentPosition = _resumePosition = player.CurrentPosition;
-        Preferences.Set("LastSongPosition", CurrentPosition);
+        var position = _pendingResumePosition > 0 ? _pendingResumePosition : player.CurrentPosition;
+        // Windows can reset the native clock while routing away from a disconnected output.
+        if (outputDisconnected && position < CurrentPosition) position = _pendingResumePosition = CurrentPosition;
+        SavePosition(position);
         ReleasePlaybackFocus();
         _notificationService.UpdatePlaybackStatus(false, CurrentPosition);
     }
@@ -282,6 +289,7 @@ public class PlayerService : INotifyPropertyChanged, IDisposable
     private void StopNativePlayer()
     {
         _progressTimer.Stop();
+        _pendingResumePosition = 0;
         if (_audioPlayer is not null)
         {
             _audioPlayer.PlaybackEnded -= OnPlaybackEnded;
@@ -301,18 +309,49 @@ public class PlayerService : INotifyPropertyChanged, IDisposable
         MainThread.BeginInvokeOnMainThread(() =>
         {
             try { UpdateProgress(); }
+            catch (Exception ex) { HandleNativePlaybackFailure(ex); }
             finally { Interlocked.Exchange(ref _progressUpdateQueued, 0); }
         });
     }
 
     private void UpdateProgress()
     {
-        if (_disposed || _audioPlayer is null || !IsPlaying) return;
-        var position = _audioPlayer.CurrentPosition;
+        if (_disposed || _audioPlayer is not { } player || !IsPlaying) return;
+        // The Windows decoder may report the duration only after playback starts.
+        if (UpdateDuration(player) && CurrentSong is { } song)
+            _notificationService.UpdateMetadata(song.Title, song.Author, song.NotificationArtwork, Duration);
+        if (_pendingResumePosition > 0)
+        {
+            if (RestorePendingPosition(player)) _notificationService.UpdatePlaybackStatus(true, CurrentPosition);
+            return;
+        }
+        var position = player.CurrentPosition;
         if (Math.Abs(position - CurrentPosition) < 0.1) return;
         var persist = Math.Floor(position) != Math.Floor(CurrentPosition);
         CurrentPosition = position;
         if (persist) Preferences.Set("LastSongPosition", position);
+    }
+
+    private bool UpdateDuration(ITrackAudioPlayer player)
+    {
+        if (Duration > 0) return false;
+        var duration = player.Duration;
+        if (!double.IsFinite(duration) || duration <= 0) return false;
+        Duration = duration;
+        return true;
+    }
+
+    private bool RestorePendingPosition(ITrackAudioPlayer player)
+    {
+        if (_pendingResumePosition <= 0 || Duration <= 0 || !player.CanSeek) return false;
+        SeekCore(player, _pendingResumePosition < Duration ? _pendingResumePosition : 0);
+        return true;
+    }
+
+    private void SavePosition(double position)
+    {
+        CurrentPosition = _resumePosition = position;
+        Preferences.Set("LastSongPosition", position);
     }
 
     private void OnPlaybackEnded(object? sender, EventArgs e) => MainThread.BeginInvokeOnMainThread(() =>
@@ -325,10 +364,13 @@ public class PlayerService : INotifyPropertyChanged, IDisposable
     private void OnPlaybackFailed(object? sender, EventArgs e) => MainThread.BeginInvokeOnMainThread(() =>
     {
         if (_disposed || !ReferenceEquals(sender, _audioPlayer)) return;
+        SavePosition(CurrentPosition);
         StopNativePlayer();
         ReleasePlaybackFocus();
         IsPlaying = false;
-        PlaybackError = "This device audio could not be played. Sync device music to refresh access, or choose another song.";
+        PlaybackError = CurrentSong?.IsLocal == true
+            ? "This device audio could not be played. Sync device music to refresh access, or choose another song."
+            : "This song could not be played. Try playing it again or choose another song.";
         _notificationService.Clear();
     });
 
@@ -363,7 +405,7 @@ public class PlayerService : INotifyPropertyChanged, IDisposable
             else
             {
                 StartNativePlayback();
-                _notificationService.UpdatePlaybackStatus(IsPlaying, _audioPlayer.CurrentPosition);
+                _notificationService.UpdatePlaybackStatus(IsPlaying, CurrentPosition);
             }
         }
         catch (Exception ex) { HandleNativePlaybackFailure(ex); }
@@ -371,6 +413,7 @@ public class PlayerService : INotifyPropertyChanged, IDisposable
 
     private void HandleNativePlaybackFailure(Exception error)
     {
+        SavePosition(CurrentPosition);
         StopNativePlayer();
         ReleasePlaybackFocus();
         IsPlaying = false;
@@ -381,11 +424,16 @@ public class PlayerService : INotifyPropertyChanged, IDisposable
 
     public void Seek(double seconds)
     {
-        if (_audioPlayer is null || _disposed) return;
-        _audioPlayer.Seek(Math.Clamp(seconds, 0, Duration));
-        CurrentPosition = _audioPlayer.CurrentPosition;
-        Preferences.Set("LastSongPosition", CurrentPosition);
+        if (_disposed || Duration <= 0 || !double.IsFinite(seconds) || _audioPlayer is not { CanSeek: true } player) return;
+        SeekCore(player, Math.Clamp(seconds, 0, Duration));
         _notificationService.UpdatePlaybackStatus(IsPlaying, CurrentPosition);
+    }
+
+    private void SeekCore(ITrackAudioPlayer player, double position)
+    {
+        player.Seek(position);
+        _pendingResumePosition = 0;
+        SavePosition(position);
     }
 
     public Task PlayNext() => RunAsync(NextCore);

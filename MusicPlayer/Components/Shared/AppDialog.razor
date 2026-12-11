@@ -2,7 +2,7 @@
 @implements IAsyncDisposable
 
 <dialog class="collection-dialog" @ref="_element" aria-labelledby="@_titleId">
-    <div class="collection-dialog-heading"><div><p class="eyebrow">@Eyebrow</p><h2 id="@_titleId">@Title</h2></div><button class="icon-button" @onclick="RequestClose" disabled="@Busy" aria-label="Close dialog"><AppIcon Name="close" Size="22" /></button></div>
+    <div class="collection-dialog-heading"><div>@if (!string.IsNullOrWhiteSpace(Eyebrow)) { <p class="eyebrow">@Eyebrow</p> }<h2 id="@_titleId">@Title</h2></div><button class="icon-button" @onclick="RequestClose" disabled="@Busy" aria-label="Close dialog"><AppIcon Name="close" Size="22" /></button></div>
     @ChildContent
 </dialog>
 

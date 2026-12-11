@@ -110,6 +110,39 @@ internal static class PlaybackRegression
         await MainThread.InvokeOnMainThreadAsync(stale.Dispose);
     }
 
+    public static async Task DelayedDurationAsync()
+    {
+        await using var test = await Fixture.CreateAsync();
+        test.Audio.NextDuration = 0;
+        await test.Player.PlayFromCollectionAsync(test.First.Id, test.Songs[3]);
+        var durationReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        test.Player.PropertyChanged += (_, change) =>
+        {
+            if (change.PropertyName == nameof(PlayerService.Duration) && test.Player.Duration == 180) durationReady.TrySetResult();
+        };
+        await MainThread.InvokeOnMainThreadAsync(() => { test.Audio.Current!.Duration = 180; });
+        await durationReady.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        await MainThread.InvokeOnMainThreadAsync(() => test.Player.Seek(41));
+        Check(test.Audio.Current!.CurrentPosition == 41 && test.Player.CurrentPosition == 41, "Once the duration is available, seeking should use the full track range.");
+
+        await MainThread.InvokeOnMainThreadAsync(test.Player.Dispose);
+        using var restored = new PlayerService(test.Audio, new Notification(), test.Library);
+        await restored.InitializeAsync();
+        test.Audio.NextDuration = 0;
+        await restored.TogglePlayPause();
+        var openingPlayer = test.Audio.Current!;
+        await restored.TogglePlayPause();
+        Check(restored.CurrentPosition == 41 && Preferences.Get("LastSongPosition", 0.0) == 41,
+            "Pausing before the decoder finished opening erased the saved position.");
+        await restored.TogglePlayPause();
+        await MainThread.InvokeOnMainThreadAsync(() => { openingPlayer.Duration = 180; });
+        await openingPlayer.Seeked.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        var position = await MainThread.InvokeOnMainThreadAsync(() => openingPlayer.CurrentPosition);
+        Check(restored.IsPlaying && restored.Duration == 180 && position == 41 && Preferences.Get("LastSongPosition", 0.0) == 41,
+            "Playback did not resume at the saved position when the decoder became seekable.");
+        await MainThread.InvokeOnMainThreadAsync(restored.Dispose);
+    }
+
     public static async Task ShuffleAsync()
     {
         await using var test = await Fixture.CreateAsync();
@@ -306,11 +339,17 @@ internal static class PlaybackRegression
         await player.HandleMediaActionAsync(MediaPlaybackActions.Play);
         Check(player.IsPlaying && native.CurrentPosition == 21, "Explicit playback did not resume at the saved position.");
         await focus.InterruptAsync(PlaybackInterruption.Duck);
-        await focus.InterruptAsync(PlaybackInterruption.OutputDisconnected);
-        Check(!player.IsPlaying && !native.IsPlaying && !focus.Held && !test.Notifications.IsPlaying,
-            "Disconnecting the audio output let playback continue.");
+        await MainThread.InvokeOnMainThreadAsync(async () =>
+        {
+            native.Seek(0); // The native clock can reset as the OS changes outputs.
+            await focus.InterruptAsync(PlaybackInterruption.OutputDisconnected);
+        });
+        Check(!player.IsPlaying && !native.IsPlaying && !focus.Held && !test.Notifications.IsPlaying &&
+            player.CurrentPosition == 21 && Preferences.Get("LastSongPosition", 0.0) == 21,
+            "Disconnecting the audio output failed to pause or lost the most recent position.");
         await player.HandleMediaActionAsync(MediaPlaybackActions.Play);
-        Check(player.IsPlaying && native.Volume == 1, "Explicit resume after disconnect kept the old ducked volume.");
+        Check(player.IsPlaying && native.Volume == 1 && native.CurrentPosition == 21,
+            "Explicit resume after disconnect did not restore the position and volume.");
         await player.HandleMediaActionAsync(MediaPlaybackActions.Pause);
         Check(!focus.Held, "A manual pause retained audio focus.");
     }
@@ -374,17 +413,22 @@ internal static class PlaybackRegression
         public NativePlayer? Current { get; private set; }
         public bool UsedOffUiThread { get; private set; }
         public bool FailNext { get; set; }
+        public double NextDuration { get; set; } = 180;
         public IAudioPlayer CreatePlayer(Stream stream)
         {
             UsedOffUiThread |= !MainThread.IsMainThread;
             if (FailNext) { FailNext = false; throw new InvalidOperationException("Simulated native decoder failure"); }
-            return Current = new NativePlayer();
+            var player = new NativePlayer { Duration = NextDuration };
+            NextDuration = 180;
+            return Current = player;
         }
     }
     private sealed class NativePlayer : IAudioPlayer
     {
         public event EventHandler? PlaybackEnded { add { } remove { } }
-        public double Duration => 180;
+        public double Duration { get; set; } = 180;
+        public bool CanSeek => Duration > 0;
+        public TaskCompletionSource Seeked { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private double _position;
         public int PositionReads { get; private set; }
         public double CurrentPosition { get { PositionReads++; return _position; } private set => _position = value; }
@@ -394,7 +438,12 @@ internal static class PlaybackRegression
         public void Play() => IsPlaying = true;
         public void Pause() => IsPlaying = false;
         public void Stop() => IsPlaying = false;
-        public void Seek(double position) => CurrentPosition = position;
+        public void Seek(double position)
+        {
+            if (!CanSeek) return;
+            CurrentPosition = position;
+            Seeked.TrySetResult();
+        }
         public void Dispose() { Disposed = true; IsPlaying = false; }
     }
     private sealed class Notification : IMediaNotificationService
