@@ -9,7 +9,7 @@
   "fileSizeBytes": 41719026,
   "sha256": "9f139f85cb6be70344089cc0e73989ae1768e0ef43c4708681ba6b7332cf6b05",
   "windows": {
-    "version": "2.0.0.5",
-    "downloadUrl": "https://github.com/ZyH12356d/nar-htaung-releases/releases/download/v2.0win/MusicPlayer_2.0.0.5_x64.msix"
+    "version": "2.0",
+    "downloadUrl": "https://github.com/ZyH12356d/nar-htaung-releases/releases/download/v2.0window/NarHtaungLite2.0.exe"
   }
 }
