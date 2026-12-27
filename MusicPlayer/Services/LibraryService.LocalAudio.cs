@@ -22,6 +22,7 @@ public partial class LibraryService
                 {
                     if (existing.TryGetValue(saved.Id, out var song))
                     {
+                        song.DurationMs = saved.DurationMs;
                         song.Title = saved.Title;
                         song.Author = saved.Author;
                         song.LocalFolderKey = saved.LocalFolderKey;

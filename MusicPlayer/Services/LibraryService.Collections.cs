@@ -10,7 +10,7 @@ public partial class LibraryService
     public string CollectionError { get; private set; } = string.Empty;
 
     public IEnumerable<Song> GetCollectionSongs(string? collectionId) =>
-        collectionId is null ? Songs : _collectionSongs.GetValueOrDefault(collectionId) ?? Array.Empty<Song>();
+        collectionId is null ? Songs : ListeningLibrary.IsBuiltIn(collectionId) ? ListeningLibrary.Tracks(Songs, collectionId) : _collectionSongs.GetValueOrDefault(collectionId) ?? Array.Empty<Song>();
 
     private void PublishCollections(IEnumerable<MusicCollection> collections)
     {

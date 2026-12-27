@@ -128,9 +128,12 @@ namespace MusicPlayer.Services
             return true;
         }
 
-        private static void ApplyTrackDetails(DownloadItem item, IVideo video) =>
+        private static void ApplyTrackDetails(DownloadItem item, IVideo video)
+        {
+            item.DurationMs = Math.Max(0, (long)(video.Duration?.TotalMilliseconds ?? 0));
             item.SetTrackDetails(video.Title, video.Author.ChannelTitle,
                 video.Thumbnails.OrderByDescending(t => t.Resolution.Width).Select(t => t.Url).ToArray());
+        }
 
         private sealed record DownloadRequest(string VideoId, IVideo? Video, Func<string, Task>? OnNewAudioSaved = null);
 
@@ -280,6 +283,7 @@ namespace MusicPlayer.Services
                     Author = item.Author,
                     FilePath = filePath,
                     VideoId = item.VideoId,
+                    DurationMs = item.DurationMs,
                     ThumbnailUrl = item.ThumbnailUrl
                 };
 

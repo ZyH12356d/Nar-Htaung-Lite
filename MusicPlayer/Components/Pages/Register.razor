@@ -1,0 +1,7 @@
+@page "/register"
+
+<SharingAccountForm Registering="true" CollectionId="@CollectionId" />
+
+@code {
+    [SupplyParameterFromQuery(Name = "collection")] public string? CollectionId { get; set; }
+}

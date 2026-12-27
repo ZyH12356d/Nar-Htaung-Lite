@@ -1,0 +1,57 @@
+@using MusicPlayer.Models
+@inject MusicPlayer.Services.LibraryService Library
+@inject MusicPlayer.Services.PlayerService Player
+
+<button class="icon-button favorite-control @(Song.FavoriteAt > 0 ? "liked" : "")" aria-label="@($"Favorite {Song.Title}")" aria-pressed="@(Song.FavoriteAt > 0 ? "true" : "false")" disabled="@_busy" @onclick="Favorite">
+    <AppIcon Name="heart" Size="18" />
+</button>
+<button class="icon-button" aria-label="@($"Actions for {Song.Title}")" aria-haspopup="dialog" @onclick="Open">
+    <AppIcon Name="more" Size="18" />
+</button>
+@if (_open)
+{
+    <AppDialog Title="@Song.Title" Eyebrow="Track options" OnClose="Close" Busy="_busy">
+        <div class="collection-action-list">
+            <button class="button button-secondary" disabled="@_busy" @onclick="() => Enqueue(true)">Play next</button>
+            <button class="button button-secondary" disabled="@_busy" @onclick="() => Enqueue(false)">Add to queue</button>
+            @if (OnDelete.HasDelegate)
+            {
+                <button class="button button-secondary danger-text" disabled="@_busy" @onclick="Delete">@DeleteLabel</button>
+            }
+        </div>
+        @if (_error.Length > 0) { <p role="alert" class="notice notice-error">@_error</p> }
+    </AppDialog>
+}
+<span class="sr-only" role="status">@_status</span>
+
+@code {
+    [Parameter, EditorRequired] public Song Song { get; set; } = default!;
+    [Parameter] public string DeleteLabel { get; set; } = "Delete";
+    [Parameter] public EventCallback<Song> OnDelete { get; set; }
+    private bool _open, _busy;
+    private string _status = "", _error = "";
+    private void Open() { _error = ""; _open = true; }
+    private void Close() => _open = false;
+    private async Task Favorite()
+    {
+        if (_busy) return;
+        _busy = true;
+        try { await Library.ToggleFavoriteAsync(Song); }
+        catch (Exception ex) { _open = true; _error = $"Could not save favorite. {ex.Message}"; }
+        finally { _busy = false; }
+    }
+    private async Task Enqueue(bool next)
+    {
+        if (_busy) return;
+        _busy = true;
+        try
+        {
+            await Player.EnqueueAsync(Song, next);
+            _status = next ? $"{Song.Title} plays next." : $"Added {Song.Title} to the queue.";
+            Close();
+        }
+        catch (Exception ex) { _error = $"Could not update the queue. {ex.Message}"; }
+        finally { _busy = false; }
+    }
+    private async Task Delete() { Close(); await OnDelete.InvokeAsync(Song); }
+}

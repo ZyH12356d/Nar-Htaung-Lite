@@ -20,10 +20,11 @@ public partial class Home : IDisposable
         set { _filter = value; _selectedSongIds.Clear(); ApplyFilter(); }
     }
     private List<Song> FilteredSongs = new();
+    private LibraryOrder _order = LibraryOrder.Default("home");
+    private void SortChanged(LibraryOrder order) { _order = order; ApplyFilter(); }
     private void ApplyFilter()
     {
-        FilteredSongs = LibraryService.Songs.Where(s => s.Title.Contains(_filter, StringComparison.OrdinalIgnoreCase) ||
-            s.Author.Contains(_filter, StringComparison.OrdinalIgnoreCase)).ToList();
+        FilteredSongs = _order.Apply(LibraryService.Songs.Where(s => s.Matches(_filter))).ToList();
         _selectedSongIds.IntersectWith(FilteredSongs.Select(s => s.Id));
     }
     private readonly HashSet<string> _selectedSongIds = new();
@@ -36,6 +37,7 @@ public partial class Home : IDisposable
         PlayerService.PropertyChanged += PlayerChanged;
         await LibraryService.LoadLibraryAsync();
         await PlayerService.InitializeAsync();
+        _order = await LibraryService.ReadOrderAsync("home");
         ApplyFilter();
         _loading = false;
     }
@@ -64,12 +66,17 @@ public partial class Home : IDisposable
     }
     private async Task PlayAndExpand(Song song)
     {
-        await PlayerService.PlayFromCollectionAsync(null, song);
+        await PlayerService.PlayFromCollectionAsync(null, song, order: _order, filter: _filter);
+        PlayerService.IsPlayerExpanded = true;
+    }
+    private async Task PlayShelf(string? source, Song song)
+    {
+        await PlayerService.PlayFromCollectionAsync(source, song);
         PlayerService.IsPlayerExpanded = true;
     }
     private async Task ShuffleAll()
     {
-        await PlayerService.PlayFromCollectionAsync(null, shuffle: true);
+        await PlayerService.PlayFromCollectionAsync(null, shuffle: true, order: _order);
         PlayerService.IsPlayerExpanded = PlayerService.CurrentSong is not null;
     }
     private void ToggleSong(Song song) { if (!_selectedSongIds.Add(song.Id)) _selectedSongIds.Remove(song.Id); }

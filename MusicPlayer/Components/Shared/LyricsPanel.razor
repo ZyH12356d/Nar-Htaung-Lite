@@ -22,8 +22,8 @@
 
 @if (_expanded)
 {
-    <section class="lyrics-fullscreen" role="dialog" aria-modal="true" aria-label="Full lyrics" @onkeydown="HandleKey" @onkeydown:stopPropagation="true">
-        <header class="lyrics-full-header"><button class="icon-button" @ref="_backButton" @onclick="Collapse" aria-label="Back to player"><AppIcon Name="down" /></button><div><p class="eyebrow">LYRICS</p><strong>@(_saved?.Record.TrackName ?? Song.Title)</strong><span>@(_saved?.Record.ArtistName ?? Song.Author)</span></div><button class="icon-button" @onclick="Choose" aria-label="Choose different lyrics"><AppIcon Name="search" /></button></header>
+    <section @ref="_fullScreen" class="lyrics-fullscreen" role="dialog" aria-modal="true" aria-label="Full lyrics" @onkeydown="HandleKey" @onkeydown:stopPropagation="true">
+        <header class="lyrics-full-header"><button class="icon-button" @ref="_backButton" data-dismiss-layer @onclick="Collapse" aria-label="Back to player"><AppIcon Name="down" /></button><div><p class="eyebrow">LYRICS</p><strong>@(_saved?.Record.TrackName ?? Song.Title)</strong><span>@(_saved?.Record.ArtistName ?? Song.Author)</span></div><button class="icon-button" @onclick="Choose" aria-label="Choose different lyrics"><AppIcon Name="search" /></button></header>
         <div class="lyrics-tools">
             <span>@(_lines.Count > 0 ? "Synced · Tap a line to play" : _saved?.Record.Instrumental == true ? "Instrumental" : _saved is not null ? "Timing unavailable" : "Find your song")</span>
             @if (_lines.Count > 0) { <button class="lyrics-text-button" aria-expanded="@_timing" @onclick="() => _timing = !_timing"><AppIcon Name="timing" Size="16" /> Timing</button> }

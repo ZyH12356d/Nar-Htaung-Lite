@@ -1,14 +1,20 @@
 @inject IJSRuntime JS
 @implements IAsyncDisposable
 
-<dialog class="collection-dialog" @ref="_element" aria-labelledby="@_titleId">
-    <div class="collection-dialog-heading"><div>@if (!string.IsNullOrWhiteSpace(Eyebrow)) { <p class="eyebrow">@Eyebrow</p> }<h2 id="@_titleId">@Title</h2></div><button class="icon-button" @onclick="RequestClose" disabled="@Busy" aria-label="Close dialog"><AppIcon Name="close" Size="22" /></button></div>
-    @ChildContent
+<dialog class="collection-dialog @CssClass @(QueueSheet ? "queue-sheet" : "")" aria-describedby="@DescriptionId" @onkeydown:stopPropagation="true" @ref="_element" aria-labelledby="@(QueueSheet ? null : _titleId)" aria-label="@(QueueSheet ? "Play queue" : null)">
+    @if (HeadingIcon is not null) { <div class="dialog-emblem" aria-hidden="true"><AppIcon Name="@HeadingIcon" Size="32" /></div> }
+    <div class="collection-dialog-heading"><div>@if (!string.IsNullOrWhiteSpace(Eyebrow)) { <p class="eyebrow">@Eyebrow</p> }<h2 id="@_titleId">@Title</h2></div><button class="icon-button" @onclick="RequestClose" disabled="@Busy" aria-label="@(QueueSheet ? "Close queue" : "Close dialog")"><AppIcon Name="close" Size="22" /></button></div>
+    @if (!QueueSheet || _dialog is not null) { @ChildContent }
 </dialog>
 
 @code {
     [Parameter] public string Title { get; set; } = string.Empty;
     [Parameter] public string Eyebrow { get; set; } = "YOUR MUSIC";
+    [Parameter] public string? HeadingIcon { get; set; }
+    [Parameter] public string? CssClass { get; set; }
+    [Parameter] public string? DescriptionId { get; set; }
+    [Parameter] public bool CloseOnBackdrop { get; set; }
+    [Parameter] public bool QueueSheet { get; set; }
     [Parameter] public bool Busy { get; set; }
     [Parameter] public EventCallback OnClose { get; set; }
     [Parameter] public RenderFragment? ChildContent { get; set; }
@@ -16,21 +22,50 @@
     private ElementReference _element;
     private IJSObjectReference? _module;
     private DotNetObjectReference<AppDialog>? _reference;
+    private IJSObjectReference? _dialog;
+    private bool _closing, _disposed;
+
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (!firstRender) return;
+        _module = await JS.InvokeAsync<IJSObjectReference>("import", $"./dialogs.js?v={typeof(AppDialog).Assembly.ManifestModule.ModuleVersionId:N}");
+        if (_disposed) { await _module.DisposeAsync(); return; }
         _reference = DotNetObjectReference.Create(this);
-        _module = await JS.InvokeAsync<IJSObjectReference>("import", "./dialogs.js");
-        await _module.InvokeVoidAsync("show", _element, _reference);
+        var handle = await _module.InvokeAsync<IJSObjectReference>("show", _element, _reference, QueueSheet || CloseOnBackdrop);
+        if (_disposed) { await handle.InvokeVoidAsync("dispose"); await handle.DisposeAsync(); }
+        else
+        {
+            _dialog = handle;
+            // Virtualize must locate its scroll container after the native dialog is visible.
+            if (QueueSheet) StateHasChanged();
+        }
     }
-    [JSInvokable] public Task RequestClose() => Busy ? Task.CompletedTask : OnClose.InvokeAsync();
+
+    [JSInvokable] public async Task RequestClose()
+    {
+        if (Busy || _closing || _disposed) return;
+        _closing = true;
+        try
+        {
+            await JS.InvokeVoidAsync("nhlUI.leave", _element);
+            if (!_disposed && !Busy) await OnClose.InvokeAsync();
+        }
+        finally
+        {
+            _closing = false;
+            if (!_disposed && _dialog is not null) await _dialog.InvokeVoidAsync("reset");
+        }
+    }
+
     public async ValueTask DisposeAsync()
     {
-        if (_module is not null)
+        _disposed = true;
+        try
         {
-            try { await _module.InvokeVoidAsync("close", _element); await _module.DisposeAsync(); }
-            catch (JSDisconnectedException) { }
+            if (_dialog is not null) { await _dialog.InvokeVoidAsync("dispose"); await _dialog.DisposeAsync(); }
+            if (_module is not null) await _module.DisposeAsync();
         }
+        catch (JSDisconnectedException) { }
         _reference?.Dispose();
     }
 }

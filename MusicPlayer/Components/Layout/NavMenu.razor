@@ -2,11 +2,11 @@
 @implements IDisposable
 
 <nav class="bottom-nav" aria-label="Main navigation">
-    <NavLink class="nav-item" href="/" Match="NavLinkMatch.All"><AppIcon Name="home" /><span>Home</span></NavLink>
-    <NavLink class="nav-item" href="/search"><AppIcon Name="search" /><span>Search</span></NavLink>
-    <NavLink class="nav-item" href="/album"><AppIcon Name="library" /><span>Collection</span></NavLink>
-    <NavLink class="nav-item" href="/downloads"><span class="nav-icon-wrap"><AppIcon Name="download" />@if (_active > 0) { <span class="nav-badge">@_active</span> }</span><span>Downloads</span></NavLink>
-    <NavLink class="nav-item" href="/sharing"><AppIcon Name="share" /><span>Shared</span></NavLink>
+    <NavLink class="nav-item" href="/" Match="NavLinkMatch.All"><span class="nav-icon-wrap"><AppIcon Name="nav-home" /></span><span>Home</span></NavLink>
+    <NavLink class="nav-item" href="/search"><span class="nav-icon-wrap"><AppIcon Name="nav-search" /></span><span>Search</span></NavLink>
+    <NavLink class="nav-item" href="/album"><span class="nav-icon-wrap"><AppIcon Name="nav-collection" /></span><span>Collection</span></NavLink>
+    <NavLink class="nav-item" href="/downloads"><span class="nav-icon-wrap"><AppIcon Name="nav-downloads" />@if (_active > 0) { <span class="nav-badge">@_active</span> }</span><span>Downloads</span></NavLink>
+    <NavLink class="nav-item" href="/sharing"><span class="nav-icon-wrap"><AppIcon Name="nav-shared" /></span><span>Shared</span></NavLink>
 </nav>
 
 @code {
@@ -16,6 +16,12 @@
         _active = DownloadService.ActiveDownloadCount;
         DownloadService.DownloadsChanged += Refresh;
     }
-    private void Refresh() => _ = InvokeAsync(() => { _active = DownloadService.ActiveDownloadCount; StateHasChanged(); });
+    private void Refresh() => _ = InvokeAsync(() =>
+    {
+        var count = DownloadService.ActiveDownloadCount;
+        if (_active == count) return;
+        _active = count;
+        StateHasChanged();
+    });
     public void Dispose() => DownloadService.DownloadsChanged -= Refresh;
 }

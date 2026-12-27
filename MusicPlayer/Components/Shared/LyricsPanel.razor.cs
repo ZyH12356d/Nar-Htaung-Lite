@@ -24,7 +24,7 @@ public partial class LyricsPanel
     private string _query = "";
     private int _active = -1;
     private double _loadedDuration;
-    private ElementReference _viewport, _openButton, _backButton;
+    private ElementReference _fullScreen, _viewport, _openButton, _backButton;
     private IJSObjectReference? _module;
     private DotNetObjectReference<LyricsPanel>? _reference;
     private IEnumerable<LyricLine> PreviewLines => _lines.Skip(Math.Max(0, _active)).Take(3);
@@ -90,8 +90,14 @@ public partial class LyricsPanel
     }
 
     private async Task Open() { _expanded = true; _mount = _focusBack = _scroll = true; _following = true; await ExpandedChanged.InvokeAsync(true); }
+    private bool _closing;
     private async Task Collapse()
     {
+        if (_closing || _disposed) return;
+        _closing = true;
+        try { await JS.InvokeVoidAsync("nhlUI.leave", _fullScreen); }
+        finally { _closing = false; }
+        if (_disposed) return;
         if (_module is not null) await _module.InvokeVoidAsync("disconnect", _viewport);
         _expanded = false;
         _focusOpen = true;

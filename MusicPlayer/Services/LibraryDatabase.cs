@@ -11,13 +11,13 @@ public sealed partial class LibraryDatabase(string root)
     private static readonly Lazy<bool> NativeProvider = new(() => { SQLitePCL.Batteries_V2.Init(); return true; });
 
     public string DatabasePath { get; } = Path.Combine(root, "library.db");
-    private const string SongColumns = "Id,Title,Author,FilePath,VideoId,AddedAtUtcTicks,ThumbnailUrl,ThumbnailPath,ThumbnailRevision,IsLocal,LocalFolderKey";
+    private const string SongColumns = "Id,Title,Author,FilePath,VideoId,AddedAtUtcTicks,ThumbnailUrl,ThumbnailPath,ThumbnailRevision,IsLocal,LocalFolderKey,FavoriteAt,LastPlayedAt,DurationMs";
 
     public Task<CatalogSnapshot> LoadAsync() => Task.Run(async () =>
     {
         using var db = Open();
         var version = Convert.ToInt32(Scalar(db, null, "PRAGMA user_version"));
-        if (version > 2) throw new IOException("This library was created by a newer app version.");
+        if (version > 3) throw new IOException("This library was created by a newer app version.");
         using (var schema = db.BeginTransaction())
         {
             Execute(db, schema, """
@@ -45,6 +45,14 @@ public sealed partial class LibraryDatabase(string root)
                     ALTER TABLE CollectionSongs ADD COLUMN IsAutomatic INTEGER NOT NULL DEFAULT 0;
                     CREATE UNIQUE INDEX IX_Collections_FolderKey ON Collections(FolderKey) WHERE FolderKey<>'';
                     PRAGMA user_version=2;
+                    """);
+            if (version < 3)
+                Execute(db, schema, """
+                    ALTER TABLE Songs ADD COLUMN FavoriteAt INTEGER NOT NULL DEFAULT 0;
+                    ALTER TABLE Songs ADD COLUMN LastPlayedAt INTEGER NOT NULL DEFAULT 0;
+                    ALTER TABLE Songs ADD COLUMN DurationMs INTEGER NOT NULL DEFAULT 0;
+                    CREATE TABLE PlaybackSession (Id INTEGER PRIMARY KEY CHECK(Id=1), State TEXT NOT NULL, Position REAL NOT NULL, Completed INTEGER NOT NULL);
+                    PRAGMA user_version=3;
                     """);
             schema.Commit();
         }
@@ -168,6 +176,51 @@ public sealed partial class LibraryDatabase(string root)
             Execute(db, transaction, "DELETE FROM CollectionSongs WHERE CollectionId=$collection AND SongId IN (SELECT Id FROM Songs WHERE FilePath=$path)",
                 ("$collection", collectionId), ("$path", path));
         transaction.Commit();
+    });
+
+    internal Task SaveFavoriteAsync(string id, long value) => Run(db => Execute(db, null,
+        "UPDATE Songs SET FavoriteAt=$value WHERE Id=$id", ("$value", value), ("$id", id)));
+    internal Task SaveListenAsync(string id, long value) => Run(db => Execute(db, null,
+        "UPDATE Songs SET LastPlayedAt=MAX(LastPlayedAt,$value) WHERE Id=$id", ("$value", value), ("$id", id)));
+    internal Task SaveDurationsAsync(IReadOnlyList<(string Id, long Ms)> values) => Run(db =>
+    {
+        using var transaction = db.BeginTransaction();
+        foreach (var value in values)
+            Execute(db, transaction, "UPDATE Songs SET DurationMs=$ms WHERE Id=$id AND DurationMs=0", ("$ms", value.Ms), ("$id", value.Id));
+        transaction.Commit();
+    });
+
+    internal Task WritePlaybackAsync(PlaybackSession? session, double position, bool completed) => Run(db =>
+    {
+        if (session is null)
+            Execute(db, null, "UPDATE PlaybackSession SET Position=$p,Completed=$c WHERE Id=1", ("$p", position), ("$c", completed));
+        else
+            Execute(db, null, """
+                INSERT INTO PlaybackSession VALUES(1,$state,$p,$c)
+                ON CONFLICT(Id) DO UPDATE SET State=excluded.State,Position=excluded.Position,Completed=excluded.Completed
+                """, ("$state", JsonSerializer.Serialize(session, PlaybackSessionJson.Default.PlaybackSession)), ("$p", position), ("$c", completed));
+    });
+
+    internal Task<(PlaybackSession? Session, double Position, bool Completed)> ReadPlaybackAsync() => Task.Run(() =>
+    {
+        using var db = Open();
+        using var command = Command(db, null, "SELECT State,Position,Completed FROM PlaybackSession WHERE Id=1");
+        using var reader = command.ExecuteReader();
+        if (reader.Read())
+        {
+            try { return (JsonSerializer.Deserialize(reader.GetString(0), PlaybackSessionJson.Default.PlaybackSession), reader.GetDouble(1), reader.GetBoolean(2)); }
+            catch (JsonException) { /* Recover the older resume preferences if the snapshot is damaged. */ }
+        }
+        return ((PlaybackSession?)null, 0d, false);
+    });
+
+    internal Task SaveSettingAsync(string key, string value) => Run(db => Execute(db, null,
+        "INSERT INTO Metadata(Key,Value) VALUES($key,$value) ON CONFLICT(Key) DO UPDATE SET Value=excluded.Value",
+        ("$key", key), ("$value", value)));
+    internal Task<string?> ReadSettingAsync(string key) => Task.Run(() =>
+    {
+        using var db = Open();
+        return Scalar(db, null, "SELECT Value FROM Metadata WHERE Key=$key", ("$key", key)) as string;
     });
 
     private Task Run(Action<SqliteConnection> operation) => Task.Run(() =>
@@ -301,15 +354,16 @@ public sealed partial class LibraryDatabase(string root)
         var existing = Scalar(db, transaction, "SELECT Id FROM Songs WHERE FilePath=$path", ("$path", song.FilePath)) as string;
         if (existing is not null) song.Id = existing;
         Execute(db, transaction, """
-            INSERT INTO Songs(Id,Title,Author,FilePath,VideoId,AddedAtUtcTicks,ThumbnailUrl,ThumbnailPath,ThumbnailRevision,IsLocal,LocalFolderKey)
-            VALUES($id,$title,$author,$path,$video,$date,$url,$cover,$revision,$local,$folder)
+            INSERT INTO Songs(Id,Title,Author,FilePath,VideoId,AddedAtUtcTicks,ThumbnailUrl,ThumbnailPath,ThumbnailRevision,IsLocal,LocalFolderKey,DurationMs)
+            VALUES($id,$title,$author,$path,$video,$date,$url,$cover,$revision,$local,$folder,$duration)
             ON CONFLICT(FilePath) DO UPDATE SET Title=excluded.Title,Author=excluded.Author,VideoId=excluded.VideoId,
                 ThumbnailUrl=excluded.ThumbnailUrl,ThumbnailPath=excluded.ThumbnailPath,ThumbnailRevision=excluded.ThumbnailRevision,
-                IsLocal=excluded.IsLocal,LocalFolderKey=excluded.LocalFolderKey
+                IsLocal=excluded.IsLocal,LocalFolderKey=excluded.LocalFolderKey,
+                DurationMs=CASE WHEN excluded.DurationMs>0 THEN excluded.DurationMs ELSE Songs.DurationMs END
             """,
             ("$id", song.Id), ("$title", song.Title), ("$author", song.Author), ("$path", song.FilePath),
             ("$video", song.VideoId), ("$date", song.AddedAtUtcTicks), ("$url", song.ThumbnailUrl), ("$cover", song.ThumbnailPath), ("$revision", song.ThumbnailRevision),
-            ("$local", song.IsLocal ? 1 : 0), ("$folder", song.LocalFolderKey));
+            ("$local", song.IsLocal ? 1 : 0), ("$folder", song.LocalFolderKey), ("$duration", song.DurationMs));
     }
 
     private static void InsertMemberships(SqliteConnection db, SqliteTransaction transaction, string collectionId, IEnumerable<string> paths)
@@ -336,7 +390,8 @@ public sealed partial class LibraryDatabase(string root)
     {
         Id = reader.GetString(0), Title = reader.GetString(1), Author = reader.GetString(2), FilePath = reader.GetString(3),
         VideoId = reader.GetString(4), AddedAtUtcTicks = reader.GetInt64(5), ThumbnailUrl = reader.GetString(6), ThumbnailPath = reader.GetString(7), ThumbnailRevision = reader.GetInt64(8),
-        IsLocal = reader.GetInt64(9) != 0, LocalFolderKey = reader.GetString(10)
+        IsLocal = reader.GetInt64(9) != 0, LocalFolderKey = reader.GetString(10),
+        FavoriteAt = reader.GetInt64(11), LastPlayedAt = reader.GetInt64(12), DurationMs = reader.GetInt64(13)
     };
 
     private static bool HasMarker(SqliteConnection db, string key) => Scalar(db, null, "SELECT Value FROM Metadata WHERE Key=$key", ("$key", key)) is not null;

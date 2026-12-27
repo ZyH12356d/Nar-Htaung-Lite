@@ -2,12 +2,12 @@
 @implements IDisposable
 @if (Compact)
 {
-    <div class="mini-progress" aria-hidden="true"><span style="width:@Percent%"></span></div>
+    <div class="mini-progress" aria-hidden="true"><span style="--progress:@Percent%"></span></div>
 }
 else
 {
     <div class="seek-container">
-        <input type="range" class="seek-input" aria-label="Seek through track" min="0" max="@Number(Math.Max(0, PlayerService.Duration))" step="0.1" value="@Number(Position)" style="--seek-progress: @Percent%" disabled="@(PlayerService.Duration <= 0)" @oninput="OnDrag" @onchange="OnSeekEnd" @onpointercancel="() => _dragging = false" />
+        <input type="range" class="seek-input" aria-label="Seek through track" min="0" max="@Number(Math.Max(0, PlayerService.Duration))" step="0.1" value="@Number(Position)" style="--seek-progress: @Percent%" disabled="@(PlayerService.Duration <= 0 || !PlayerService.CanSeek)" @oninput="OnDrag" @onchange="OnSeekEnd" @onpointercancel="() => _dragging = false" />
         <div class="seek-times"><span>@FormatTime(Position)</span><span>@FormatTime(PlayerService.Duration)</span></div>
     </div>
 }
@@ -22,8 +22,9 @@ else
     protected override void OnInitialized() => PlayerService.PropertyChanged += PlayerChanged;
     private void PlayerChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(PlayerService.CurrentSong)) _dragging = false;
         if (!Active || _dragging) return;
-        if (e.PropertyName is nameof(PlayerService.CurrentPosition) or nameof(PlayerService.Duration) or nameof(PlayerService.CurrentSong)) _ = InvokeAsync(StateHasChanged);
+        if (e.PropertyName is nameof(PlayerService.CurrentPosition) or nameof(PlayerService.Duration) or nameof(PlayerService.CanSeek) or nameof(PlayerService.CurrentSong)) _ = InvokeAsync(StateHasChanged);
     }
     private void OnDrag(ChangeEventArgs e)
     {
@@ -31,7 +32,7 @@ else
     }
     private void OnSeekEnd(ChangeEventArgs e)
     {
-        if (double.TryParse(e.Value?.ToString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var position)) PlayerService.Seek(position);
+        if (_dragging && double.TryParse(e.Value?.ToString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var position)) PlayerService.Seek(position);
         _dragging = false;
     }
     private static string FormatTime(double seconds) { var time = TimeSpan.FromSeconds(double.IsFinite(seconds) ? Math.Max(0, seconds) : 0); return $"{(int)time.TotalMinutes}:{time.Seconds:D2}"; }

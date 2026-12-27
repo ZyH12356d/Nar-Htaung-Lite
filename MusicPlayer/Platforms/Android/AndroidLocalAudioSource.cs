@@ -21,7 +21,7 @@ public sealed class AndroidLocalAudioSource : ILocalAudioSource
         var resolver = global::Android.App.Application.Context.ContentResolver!;
         var modern = Build.VERSION.SdkInt >= BuildVersionCodes.Q;
         var collection = modern ? MediaStore.Audio.Media.GetContentUri("external")! : MediaStore.Audio.Media.ExternalContentUri!;
-        var projection = new List<string> { "_id", "title", "artist", "_display_name", "date_added" };
+        var projection = new List<string> { "_id", "title", "artist", "_display_name", "date_added", "duration" };
         projection.AddRange(modern ? new[] { "relative_path", "volume_name" } : new[] { "_data" });
         using var signal = new CancellationSignal();
         using var registration = cancellationToken.Register(signal.Cancel);
@@ -47,7 +47,7 @@ public sealed class AndroidLocalAudioSource : ILocalAudioSource
             var added = cursor.GetLong(cursor.GetColumnIndexOrThrow("date_added"));
             var date = added > 0 && added < 253402300799 ? DateTimeOffset.FromUnixTimeSeconds(added).UtcTicks : DateTime.UtcNow.Ticks;
             var location = modern ? (volume is "external_primary" or "external" ? "Internal storage/" : "External storage/") + folder : folder;
-            tracks.Add(new(uri, volume + ":" + folder, name, location, title, artist, date));
+            tracks.Add(new(uri, volume + ":" + folder, name, location, title, artist, date, Math.Max(0, cursor.GetLong(cursor.GetColumnIndexOrThrow("duration")))));
         }
         return tracks;
     }, cancellationToken);

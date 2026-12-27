@@ -1,0 +1,81 @@
+@using MusicPlayer.Services
+@inject PlayerService Player
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+
+<div @ref="_element">
+    <span class="sr-only" role="status">@_announcement</span>
+    <div class="section-heading"><h3>Up next <span class="count-label">@Entries.Count</span></h3>
+        @if (Entries.Count > 0) { <button class="text-button" @onclick="Player.ClearUpcoming">Clear upcoming</button> }
+    </div>
+    @if (Player.Repeat == RepeatMode.One && Player.CurrentSong is not null)
+    {
+        <p class="muted">This track repeats until you skip it or change repeat mode.</p>
+    }
+    @if (Entries.Count == 0) { <p class="muted">No more tracks in this queue.</p> }
+    else
+    {
+        <div class="track-list virtual-track-list">
+            <Virtualize Items="Entries" Context="entry" ItemSize="71" OverscanCount="4">
+                <div class="editable-queue-row" data-entry="@entry.Id" @key="entry.Id">
+                    <span class="queue-grip" data-grip title="Drag to reorder" aria-hidden="true">⠿</span>
+                    <TrackRow Song="entry.Song" OnPlay="() => OnPlay.InvokeAsync(entry)" />
+                    <button class="icon-button" disabled="@(entry.Id == Entries[0].Id)" aria-label="Move @entry.Song.Title up" @onclick="() => Step(entry, -1)">↑</button>
+                    <button class="icon-button" disabled="@(entry.Id == Entries[^1].Id)" aria-label="Move @entry.Song.Title down" @onclick="() => Step(entry, 1)">↓</button>
+                    <button class="icon-button" aria-label="Remove @entry.Song.Title from queue" @onclick="() => Player.RemoveUpcoming(entry.Id)"><AppIcon Name="minus" Size="16" /></button>
+                </div>
+            </Virtualize>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public List<PlaybackEntry> Entries { get; set; } = new();
+    [Parameter] public EventCallback<PlaybackEntry> OnPlay { get; set; }
+    private ElementReference _element;
+    private IJSObjectReference? _drag;
+    private DotNetObjectReference<QueueEditor>? _reference;
+    private string _announcement = "";
+    private bool _disposed;
+    private async Task Step(PlaybackEntry entry, int direction)
+    {
+        var from = Entries.FindIndex(e => e.Id == entry.Id);
+        var to = from + direction;
+        if (from < 0 || to < 0 || to >= Entries.Count) return;
+        var target = Entries[to].Id;
+        if (_drag is not null) await _drag.InvokeVoidAsync("capture");
+        await Drop(entry.Id, target);
+    }
+    [JSInvokable] public async Task Drop(Guid from, Guid to)
+    {
+        await Player.MoveUpcoming(from, to);
+        var order = Player.Upcoming;
+        for (var i = 0; i < order.Count; i++)
+        {
+            if (order[i].Id != from) continue;
+            _announcement = $"{order[i].Song.Title}, position {i + 1} of {order.Count}.";
+            break;
+        }
+        await InvokeAsync(StateHasChanged);
+    }
+    protected override async Task OnAfterRenderAsync(bool first)
+    {
+        if (!first) return;
+        await using var module = await JS.InvokeAsync<IJSObjectReference>("import", $"./queue-drag.js?v={typeof(QueueEditor).Assembly.ManifestModule.ModuleVersionId:N}");
+        if (_disposed) return;
+        _reference = DotNetObjectReference.Create(this);
+        var handle = await module.InvokeAsync<IJSObjectReference>("register", _element, _reference);
+        if (_disposed) { await handle.InvokeVoidAsync("dispose"); await handle.DisposeAsync(); }
+        else _drag = handle;
+    }
+    public async ValueTask DisposeAsync()
+    {
+        _disposed = true;
+        if (_drag is not null)
+        {
+            try { await _drag.InvokeVoidAsync("dispose"); await _drag.DisposeAsync(); }
+            catch (JSDisconnectedException) { }
+        }
+        _reference?.Dispose();
+    }
+}

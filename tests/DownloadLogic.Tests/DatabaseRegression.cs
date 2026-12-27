@@ -21,6 +21,30 @@ internal static class DatabaseRegression
         await database.SaveSongAsync(song);
         var collection = new MusicCollection { Name = "My favorites", SongPaths = new() { song.FilePath } };
         await database.CreateCollectionAsync(collection);
+        // Simulate the shipped v2 layout with a DDL conflict at the last migration step.
+        using (var db = Open(files.Root))
+        using (var schema = db.CreateCommand())
+        {
+            schema.CommandText = """
+                ALTER TABLE Songs DROP COLUMN FavoriteAt;
+                ALTER TABLE Songs DROP COLUMN LastPlayedAt;
+                ALTER TABLE Songs DROP COLUMN DurationMs;
+                PRAGMA user_version=2;
+                """;
+            schema.ExecuteNonQuery();
+            try
+            {
+                await new LibraryDatabase(files.Root).LoadAsync();
+                throw new Exception("The deliberately conflicting migration succeeded.");
+            }
+            catch (SqliteException ex) when (ex.SqliteErrorCode == 1) { }
+            schema.CommandText = "PRAGMA user_version;";
+            Check((long)schema.ExecuteScalar()! == 2, "A failed migration advanced the schema version.");
+            schema.CommandText = "SELECT COUNT(*) FROM pragma_table_info('Songs') WHERE name IN ('FavoriteAt','LastPlayedAt','DurationMs')";
+            Check((long)schema.ExecuteScalar()! == 0, "A failed migration left partial listening columns.");
+            schema.CommandText = "DROP TABLE PlaybackSession;";
+            schema.ExecuteNonQuery();
+        }
         // An upgrade must keep the existing SQLite library, rather than importing stale backups.
         await File.WriteAllTextAsync(Path.Combine(files.Root, "songs_cache.json"), "broken old cache");
         await File.WriteAllTextAsync(Path.Combine(files.Root, "collections.json"), "broken old collections");

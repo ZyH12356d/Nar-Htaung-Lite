@@ -18,6 +18,7 @@
     <Compile Include="../../MusicPlayer/Services/AppUpdateService.cs" Link="Services/AppUpdateService.cs" />
     <Compile Include="../../MusicPlayer/Services/SharingService.cs" Link="Services/SharingService.cs" />
     <Compile Include="../../MusicPlayer/Services/ILocalAudioSource.cs" Link="Services/ILocalAudioSource.cs" />
+    <Compile Include="../../MusicPlayer/Services/PlaybackQueue.cs" Link="Services/PlaybackQueue.cs" />
     <Compile Include="../../MusicPlayer/Services/ITrackAudioPlayer.cs" Link="Services/ITrackAudioPlayer.cs" />
     <Compile Include="../../MusicPlayer/Services/Lyrics*.cs" Link="Services/%(Filename)%(Extension)" />
     <Compile Include="../../MusicPlayer/Services/LrcParser.cs" Link="Services/LrcParser.cs" />

@@ -29,6 +29,7 @@
     <Compile Include="../../MusicPlayer/Models/DownloadItem.cs" Link="DownloadItem.cs" />
     <Compile Include="../../MusicPlayer/Models/DownloadListSnapshot.cs" Link="DownloadListSnapshot.cs" />
     <Compile Include="../../MusicPlayer/Services/DownloadProgress.cs" Link="DownloadProgress.cs" />
+    <Compile Include="../../MusicPlayer/Models/ListeningLibrary.cs" Link="ListeningLibrary.cs" />
     <Compile Include="../../MusicPlayer/Models/Song.cs" Link="Song.cs" />
     <Compile Include="../../MusicPlayer/Models/Lyrics.cs" Link="Lyrics.cs" />
     <Compile Include="../../MusicPlayer/Services/Lyrics*.cs" Link="%(Filename)%(Extension)" />
@@ -38,6 +39,7 @@
     <Compile Include="../../MusicPlayer/Models/LocalAudioTrack.cs" Link="LocalAudioTrack.cs" />
     <Compile Include="../../MusicPlayer/Services/ILocalAudioSource.cs" Link="ILocalAudioSource.cs" />
     <Compile Include="../../MusicPlayer/Services/TrackAudioPlayer.cs" Link="TrackAudioPlayer.cs" />
+    <Compile Include="../../MusicPlayer/Services/PlaybackQueue.cs" Link="Services/PlaybackQueue.cs" />
     <Compile Include="../../MusicPlayer/Services/ITrackAudioPlayer.cs" Link="ITrackAudioPlayer.cs" />
     <Compile Include="../../MusicPlayer/Services/IPlaybackFocus.cs" Link="IPlaybackFocus.cs" />
     <Compile Include="../../MusicPlayer/Services/LocalMusicSyncService.cs" Link="LocalMusicSyncService.cs" />

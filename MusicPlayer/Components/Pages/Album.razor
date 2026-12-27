@@ -16,7 +16,7 @@
     @if (!_showDetail)
     {
         <LocalMusicSync />
-        <div class="section-heading collection-shelves-heading"><h2>Your shelves <span class="count-label">@(Library.Collections.Count + 1)</span></h2><div class="collection-heading-actions">@if (Library.Collections.Any() && !_selectingCollections) { <button class="text-button" @onclick="() => _selectingCollections = true">Select collections</button> }<button class="button button-secondary collection-create" @onclick="OpenCreate" disabled="@(!string.IsNullOrEmpty(Library.CollectionError))"><AppIcon Name="plus" Size="18" />Create collection</button></div></div>
+        <div class="section-heading collection-shelves-heading"><h2>Your shelves <span class="count-label">@(Library.Collections.Count + 2)</span></h2><div class="collection-heading-actions">@if (Library.Collections.Any() && !_selectingCollections) { <button class="text-button" @onclick="() => _selectingCollections = true">Select collections</button> }<button class="button button-secondary collection-create" @onclick="OpenCreate" disabled="@(!string.IsNullOrEmpty(Library.CollectionError))"><AppIcon Name="plus" Size="18" />Create collection</button></div></div>
         @if (_selectingCollections)
         {
             <SelectionToolbar Count="_selectedCollectionIds.Count" Total="Library.Collections.Count" AllSelected="@(Library.Collections.Count > 0 && _selectedCollectionIds.Count == Library.Collections.Count)" Busy="_deleting" OnToggleAll="ToggleAllCollections" OnDelete="AskDeleteSelectedCollections" OnCancel="CancelCollectionSelection" />
@@ -29,6 +29,10 @@
             <button class="collection-card default-collection" @onclick="() => OpenCollection(null)" disabled="@_selectingCollections">
                 <div class="default-collection-art"><AppIcon Name="download" Size="42" /><span>ALWAYS HERE</span></div>
                 <span class="collection-card-copy"><span class="collection-kind">DEFAULT COLLECTION</span><strong>All music</strong><span>@TrackCount(Library.Songs.Count) · Added automatically</span></span>
+            </button>
+            <button class="collection-card default-collection" aria-label="Open Favorites collection" @onclick="() => OpenCollection(ListeningLibrary.Favorites)" disabled="@_selectingCollections">
+                <div class="default-collection-art"><AppIcon Name="heart" Size="42" /></div>
+                <span class="collection-card-copy"><span class="collection-kind">DEFAULT COLLECTION</span><strong>Favorites</strong><span>@TrackCount(Library.GetCollectionSongs(ListeningLibrary.Favorites).Count())</span></span>
             </button>
             @foreach (var collection in Library.Collections)
             {
@@ -53,18 +57,20 @@
     else
     {
         <button class="text-button back-link" @onclick="BackToCollections"><AppIcon Name="back" Size="18" />All collections</button>
-        <div class="collection-detail-heading"><TrackArtwork Source="@SelectedSongs.FirstOrDefault()?.ArtworkSource" Title="@SelectedName" /><div><p class="eyebrow">@(_selectedId is null ? "DEFAULT COLLECTION" : SelectedCollection?.IsDeviceFolder == true ? "DEVICE FOLDER" : "YOUR COLLECTION")</p><h2>@SelectedName</h2><p class="muted">@TrackCount(SelectedSongs.Count)</p>@if (SelectedCollection?.IsDeviceFolder == true) { <p class="folder-path">@SelectedCollection.FolderPath</p> }</div></div>
+        <div class="collection-detail-heading"><TrackArtwork Source="@SelectedSongs.FirstOrDefault()?.ArtworkSource" Title="@SelectedName" /><div><p class="eyebrow">@(_selectedId is null || IsListeningView ? "DEFAULT COLLECTION" : SelectedCollection?.IsDeviceFolder == true ? "DEVICE FOLDER" : "YOUR COLLECTION")</p><h2>@SelectedName</h2><p class="muted">@TrackCount(SelectedSongs.Count)</p>@if (SelectedCollection?.IsDeviceFolder == true) { <p class="folder-path">@SelectedCollection.FolderPath</p> }</div></div>
         @if (SelectedCollection?.IsDeviceFolder == true) { <p class="notice">Songs in this group come from your device folder. Downloads added here stay in the app; the folder’s files are unchanged.</p> }
         <div class="collection-toolbar">
             <p class="muted">@(_selectedId is null ? "Your downloads and synced device music, together." : "Songs stay in All music, too.")</p>
             <div class="collection-play-actions">
-                <button class="button button-primary small-button" @onclick="Shuffle" disabled="@(!SelectedSongs.Any())" aria-label="Shuffle @SelectedName"><AppIcon Name="shuffle" Size="17" />Shuffle</button>
-                @if (_selectedId is not null) { <button class="button button-secondary small-button" @onclick="OpenAdd"><AppIcon Name="plus" Size="18" />Add songs</button> }
-                @if (_selectedId is not null) { <button class="button button-secondary small-button" @onclick="() => StartShare(_selectedId)"><AppIcon Name="share" Size="17" />Share collection</button> }
-                @if (SelectedSongs.Any() && !_selectingTracks) { <button class="text-button" @onclick="() => _selectingTracks = true">Select tracks</button> }
-                @if (_selectedId is not null) { <button class="text-button danger-text" @onclick="DeleteCurrentCollection"><AppIcon Name="trash" Size="16" />Delete collection</button> }
+                <button class="button button-primary small-button" data-opens-player @onclick="Shuffle" disabled="@(!SelectedSongs.Any())" aria-label="Shuffle @SelectedName"><AppIcon Name="shuffle" Size="17" />Shuffle</button>
+                @if (SelectedCollection is not null) { <button class="button button-secondary small-button" @onclick="OpenAdd"><AppIcon Name="plus" Size="18" />Add songs</button> }
+                @if (SelectedCollection is not null) { <button class="button button-secondary small-button" @onclick="() => StartShare(_selectedId!)"><AppIcon Name="share" Size="17" />Share collection</button> }
+                @if (!IsListeningView && SelectedSongs.Any() && !_selectingTracks) { <button class="text-button" @onclick="() => _selectingTracks = true">Select tracks</button> }
+                @if (SelectedCollection is not null) { <button class="text-button danger-text" @onclick="DeleteCurrentCollection"><AppIcon Name="trash" Size="16" />Delete collection</button> }
             </div>
         </div>
+        <label class="search-field"><AppIcon Name="search" Size="18" /><input type="search" aria-label="Filter collection" @bind="TrackFilter" @bind:event="oninput" /></label>
+        <LibrarySort @key="SortView" View="@SortView" Order="_order" Changed="SortChanged" />
         @if (SelectedSongs.Any())
         {
             @if (_selectingTracks)
@@ -73,9 +79,13 @@
             }
             <div class="track-list virtual-track-list">
                 <Virtualize Items="SelectedSongs" Context="song" ItemSize="71" OverscanCount="4">
-                    <TrackRow @key="song.FilePath" Song="song" Active="@(Player.CurrentSong?.FilePath == song.FilePath)" Playing="Player.IsPlaying" OnPlay="Play" OnDelete="AskDeleteTrack" ActionLabel="@(_selectedId is null ? "Delete" : "Remove from collection:")" ActionIcon="@(_selectedId is null ? "trash" : "minus")" Selecting="_selectingTracks" Selected="@_selectedTrackIds.Contains(song.Id)" OnToggleSelection="ToggleTrack" Busy="_deleting" />
+                    <TrackRow LibraryActions="true" @key="song.FilePath" Song="song" Active="@(Player.CurrentSong?.FilePath == song.FilePath)" Playing="Player.IsPlaying" OnPlay="Play" OnDelete="@(IsListeningView ? default(EventCallback<Song>) : EventCallback.Factory.Create<Song>(this, AskDeleteTrack))" ActionLabel="@(_selectedId is null ? "Delete" : "Remove from collection:")" ActionIcon="@(_selectedId is null ? "trash" : "minus")" Selecting="_selectingTracks" Selected="@_selectedTrackIds.Contains(song.Id)" OnToggleSelection="ToggleTrack" Busy="_deleting" />
                 </Virtualize>
             </div>
+        }
+        else if (IsListeningView || TrackFilter.Length > 0)
+        {
+            <p class="inline-empty">@(TrackFilter.Length > 0 ? "No matching tracks." : _selectedId == ListeningLibrary.Favorites ? "Tap a heart to save a favorite." : "Listen to a song for ten seconds to see it here.")</p>
         }
         else
         {
@@ -140,6 +150,7 @@
     [SupplyParameterFromQuery(Name = "share")] public string? ShareRequest { get; set; }
     private ElementReference _page;
     private IJSObjectReference? _collectionGestures;
+    private bool _disposed;
     private MusicCollection? _actionCollection;
     private string? _shareCollectionId;
     private bool _showDetail, _editing, _creating, _saving;
@@ -153,16 +164,23 @@
     private MusicCollection[]? _pendingCollections;
     private string? _pendingTrackCollectionId;
     private string _pendingTrackCollectionName = "", _deleteError = "";
-    private string SelectedName => _selectedId is null ? "All music" : Library.Collections.FirstOrDefault(c => c.Id == _selectedId)?.Name ?? "Collection";
+    private bool IsListeningView => ListeningLibrary.IsBuiltIn(_selectedId);
+    private string SortView => _selectedId ?? "all";
+    private LibraryOrder _order;
+    private string _trackFilter = "";
+    private string TrackFilter { get => _trackFilter; set { _trackFilter = value; _selectedTrackIds.Clear(); UpdateSongLists(); } }
+    private void SortChanged(LibraryOrder value) { _order = value; UpdateSongLists(); }
+    private string SelectedName => IsListeningView ? ListeningLibrary.Name(_selectedId!) : _selectedId is null ? "All music" : Library.Collections.FirstOrDefault(c => c.Id == _selectedId)?.Name ?? "Collection";
     private MusicCollection? SelectedCollection => Library.Collections.FirstOrDefault(c => c.Id == _selectedId);
     private List<Song> SelectedSongs = new(), AvailableSongs = new(), FilteredAvailableSongs = new();
     private string Filter { get => _filter; set { _filter = value; ApplyAvailableFilter(); } }
     private void UpdateSongLists()
     {
-        SelectedSongs = Library.GetCollectionSongs(_selectedId).ToList();
+        var members = Library.GetCollectionSongs(_selectedId).ToList();
+        SelectedSongs = _order.Apply(members.Where(s => s.Matches(_trackFilter))).ToList();
         _selectedTrackIds.IntersectWith(SelectedSongs.Select(s => s.Id));
         _selectedCollectionIds.IntersectWith(Library.Collections.Select(c => c.Id));
-        var included = _creating ? new HashSet<string>() : SelectedSongs.Select(s => s.FilePath).ToHashSet();
+        var included = _creating ? new HashSet<string>() : members.Select(s => s.FilePath).ToHashSet();
         AvailableSongs = Library.Songs.Where(s => !included.Contains(s.FilePath)).ToList();
         _chosen.IntersectWith(AvailableSongs.Select(s => s.FilePath));
         ApplyAvailableFilter();
@@ -189,20 +207,36 @@
         _showDetail = CollectionId is not null;
         if (!_showDetail) return;
         _selectedId = CollectionId == "default" ? null : CollectionId;
-        if (_selectedId is not null && !Library.Collections.Any(c => c.Id == _selectedId)) { BackToCollections(); return; }
+        if (_selectedId is not null && !IsListeningView && !Library.Collections.Any(c => c.Id == _selectedId)) { BackToCollections(); return; }
+        _trackFilter = "";
+        var view = SortView;
+        var order = await Library.ReadOrderAsync(view);
+        if (view != SortView) return;
+        _order = order;
         UpdateSongLists();
-        await Player.SelectCollectionAsync(_selectedId);
     }
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (!firstRender) return;
-        await using var module = await JS.InvokeAsync<IJSObjectReference>("import", "./collection-gestures.js");
-        _collectionGestures = await module.InvokeAsync<IJSObjectReference>("register", _page);
+        try
+        {
+            await using var module = await JS.InvokeAsync<IJSObjectReference>("import", $"./collection-gestures.js?v={typeof(Album).Assembly.ManifestModule.ModuleVersionId:N}");
+            if (_disposed) return;
+            var gestures = await module.InvokeAsync<IJSObjectReference?>("register", _page);
+            if (gestures is null) return;
+            if (_disposed)
+            {
+                await gestures.InvokeVoidAsync("dispose");
+                await gestures.DisposeAsync();
+            }
+            else _collectionGestures = gestures;
+        }
+        catch (JSDisconnectedException) { }
     }
     private void Refresh() => _ = InvokeAsync(() =>
     {
         UpdateSongLists();
-        if (_showDetail && _selectedId is not null && !Library.Collections.Any(c => c.Id == _selectedId)) BackToCollections();
+        if (_showDetail && _selectedId is not null && !IsListeningView && !Library.Collections.Any(c => c.Id == _selectedId)) BackToCollections();
         StateHasChanged();
     });
     private void PlayerChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
@@ -334,16 +368,17 @@
     }
     private async Task Play(Song song)
     {
-        await Player.PlayFromCollectionAsync(_selectedId, song);
+        await Player.PlayFromCollectionAsync(_selectedId, song, order: _order, filter: _trackFilter);
         Player.IsPlayerExpanded = true;
     }
     private async Task Shuffle()
     {
-        await Player.PlayFromCollectionAsync(_selectedId, shuffle: true);
+        await Player.PlayFromCollectionAsync(_selectedId, shuffle: true, order: _order, filter: _trackFilter);
         Player.IsPlayerExpanded = Player.CurrentSong is not null;
     }
     public async ValueTask DisposeAsync()
     {
+        _disposed = true;
         Library.LibraryUpdated -= Refresh;
         Player.PropertyChanged -= PlayerChanged;
         if (_collectionGestures is null) return;

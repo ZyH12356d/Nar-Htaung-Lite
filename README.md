@@ -106,3 +106,21 @@ On Android, a separate download notification shows the current song, percentage,
 track count, with Pause/Resume and Cancel actions. Allow notification permission when asked on
 Android 13 or newer. The download service uses the dataSync foreground service type; it pauses
 the queue if Android's background service time limit is reached. Playback uses its own notification.
+
+## Android APK updates for v1 users
+
+Choose an `ApplicationVersion` in `MusicPlayer/MusicPlayer.csproj` higher than every
+distributed version code. The script checks against 5 and the APKs still present in
+`artifacts/releases/v1-compatible`. It never edits version numbers.
+
+Double-click `Publish-Android.cmd` on Windows. Distribute only the new APK in
+`artifacts/releases/v1-compatible` after testing an in-place update on a test device.
+The script signs with `%USERPROFILE%\Nar-Htaung-Lite-Signing-Vault\v1-original.keystore`
+and checks the signature, v1 certificate fingerprint, package ID and both versions.
+It reads the signing password from `NHL_V1_PASSWORD` or prompts with hidden input.
+Keep the key private and backed up outside the repository. Users already on builds
+signed with the separate NHL key need a separate update signed with that key.
+
+For a test build without exporting a release, run
+`powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\Publish-Android.ps1 -CheckOnly`.
+Normal .NET build outputs may remain in `bin` and `obj`.

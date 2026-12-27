@@ -22,6 +22,7 @@ namespace MusicPlayer.Models
         private double _progress;
         private string _errorMessage = string.Empty;
 
+        public long DurationMs { get; set; }
         public string VideoId { get; set; } = string.Empty;
         public string Title { get; set; } = string.Empty;
         public string Author { get; set; } = string.Empty;

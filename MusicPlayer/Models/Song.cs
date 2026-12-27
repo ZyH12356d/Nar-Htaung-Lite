@@ -13,6 +13,9 @@ public class Song
     public string LocalFolderKey { get; set; } = string.Empty;
     // Keep the original source identity independent of local filenames and collection membership.
     public string VideoId { get; set; } = string.Empty;
+    public long FavoriteAt { get; set; }
+    public long LastPlayedAt { get; set; }
+    public long DurationMs { get; set; }
     public long AddedAtUtcTicks { get; set; }
     public string ThumbnailUrl { get; set; } = string.Empty;
     public string ThumbnailPath { get; set; } = string.Empty;
@@ -20,6 +23,9 @@ public class Song
 
     // Read only for migration of older JSON libraries; never stored in SQLite.
     public string ThumbnailDataUrl { get; set; } = string.Empty;
+
+    public bool Matches(string text) => Title.Contains(text, StringComparison.OrdinalIgnoreCase) ||
+        Author.Contains(text, StringComparison.OrdinalIgnoreCase);
 
     [JsonIgnore]
     public string ArtworkSource => !string.IsNullOrWhiteSpace(ThumbnailPath)

@@ -1,4 +1,5 @@
 export function register(page) {
+    if (!page?.isConnected) return null;
     const listeners = new AbortController();
     const { signal } = listeners;
     const cardSelector = '[data-collection-hold]';

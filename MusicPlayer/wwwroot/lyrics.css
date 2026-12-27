@@ -9,7 +9,7 @@
 .lyrics-card-preview>span.current { color:#fff }
 .lyrics-card-bottom>span { font-size:10px; color:#ffffffb8 }
 .lyrics-card-bottom .lyrics-text-button { flex-shrink:0 }
-.lyrics-fullscreen { position:fixed; inset:0; z-index:115; height:100dvh; display:flex; flex-direction:column; padding:calc(12px + env(safe-area-inset-top,0px)) 24px calc(12px + env(safe-area-inset-bottom,0px)); background:linear-gradient(155deg,#345e50 0%,#203f35 55%,#152c26 100%); color:#fff; --accent:#fff; --muted:#ffffffb8; --text:#fff; --accent-ink:#152c26; --border:#ffffff35; overflow:hidden }
+.lyrics-fullscreen { --surface-offset:16px; animation:surface-in var(--motion-surface) var(--ease-out); position:fixed; inset:0; z-index:115; height:100dvh; display:flex; flex-direction:column; padding:calc(12px + env(safe-area-inset-top,0px)) 24px calc(12px + env(safe-area-inset-bottom,0px)); background:linear-gradient(155deg,#345e50 0%,#203f35 55%,#152c26 100%); color:#fff; --accent:#fff; --muted:#ffffffb8; --text:#fff; --accent-ink:#152c26; --border:#ffffff35; overflow:hidden }
 .lyrics-full-header { display:flex; align-items:center; gap:12px; flex-shrink:0; max-width:640px; width:100%; margin:0 auto 12px }
 .lyrics-full-header .icon-button { color:#fff; flex-shrink:0 }
 .lyrics-full-header>div { text-align:center; min-width:0; flex:1 }
@@ -25,7 +25,7 @@
 .lyrics-viewport { min-height:0; flex:1; width:100%; max-width:600px; margin:0 auto; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:none; mask-image:linear-gradient(transparent,#000 8%,#000 92%,transparent) }
 .lyrics-viewport::-webkit-scrollbar { display:none }
 .lyrics-lines { padding:70px 0 40vh }
-.lyric-line { display:block; width:100%; margin:0; padding:10px 0; border:0; border-radius:4px; background:transparent; color:#ffffff70; font:inherit; font-size:clamp(25px,6vw,36px); font-weight:780; line-height:1.65; text-align:left; white-space:pre-line; overflow-wrap:anywhere; cursor:pointer; transition:color .2s }
+.lyric-line { display:block; width:100%; margin:0; padding:10px 0; border:0; border-radius:4px; background:transparent; color:#ffffffab; font:inherit; font-size:clamp(25px,6vw,36px); font-weight:780; line-height:1.65; text-align:left; white-space:pre-line; overflow-wrap:anywhere; cursor:pointer; transition:color var(--motion-press) }
 .lyric-line.is-past { color:#ffffffb3 }
 .lyric-line.is-current { color:#fff }
 .lyric-line:hover { background:#ffffff08 }

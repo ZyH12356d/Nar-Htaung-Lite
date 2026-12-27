@@ -1,0 +1,91 @@
+@using MusicPlayer.Models
+@inject MusicPlayer.Services.LibraryService Library
+
+<div class="library-sort">
+    <button class="sort-trigger" aria-label="@($"Sort by {Label(Order.Key)}")" aria-haspopup="dialog" aria-expanded="@(_open ? "true" : "false")"
+            disabled="@_saving" @onclick="Open">
+        <AppIcon Name="sort" Size="19" /><span>Sort by <strong>@Label(Order.Key)</strong></span><AppIcon Name="down" Size="16" />
+    </button>
+    <button class="sort-direction" aria-label="@($"Sort direction: {Direction}. Reverse order")" disabled="@_saving" @onclick="Reverse">
+        <AppIcon Name="@(Order.Descending ? "sort-descending" : "sort-ascending")" Size="17" />@Direction
+    </button>
+    @if (!_open && _error.Length > 0) { <span class="sort-error" role="alert">@_error</span> }
+</div>
+
+@if (_open)
+{
+    <AppDialog Title="Sort tracks" Eyebrow="" CssClass="sort-dialog" CloseOnBackdrop="true" Busy="_saving" OnClose="Close">
+        <div class="sort-options">
+            @foreach (var key in Options)
+            {
+                if (key == SongSort.FavoriteDate && View != ListeningLibrary.Favorites) continue;
+                var selected = Order.Key == key;
+                <button type="button" class="sort-option" aria-pressed="@(selected ? "true" : "false")" autofocus="@selected"
+                        disabled="@_saving" @onclick="() => Choose(key)">
+                    <span class="sort-option-icon"><AppIcon Name="@Icon(key)" Size="18" /></span>
+                    @Label(key)
+                    @if (selected) { <span class="sort-check"><AppIcon Name="check" Size="15" /></span> }
+                </button>
+            }
+        </div>
+        @if (_error.Length > 0) { <p class="sort-error" role="alert">@_error</p> }
+    </AppDialog>
+}
+
+@code {
+    [Parameter, EditorRequired] public string View { get; set; } = "";
+    [Parameter] public LibraryOrder Order { get; set; }
+    [Parameter] public EventCallback<LibraryOrder> Changed { get; set; }
+    private static readonly SongSort[] Options = [SongSort.Title, SongSort.Artist, SongSort.DateAdded, SongSort.Duration, SongSort.RecentlyPlayed, SongSort.FavoriteDate];
+    private bool _open, _saving;
+    private string _error = "";
+
+    private static string Label(SongSort key) => key switch
+    {
+        SongSort.DateAdded => "Date added",
+        SongSort.RecentlyPlayed => "Recently played",
+        SongSort.FavoriteDate => "Date favorited",
+        _ => key.ToString()
+    };
+    private static string Icon(SongSort key) => key switch
+    {
+        SongSort.Title => "music",
+        SongSort.Artist => "user",
+        SongSort.DateAdded => "calendar",
+        SongSort.Duration => "timing",
+        SongSort.FavoriteDate => "heart",
+        _ => "history"
+    };
+    private string Direction => Order.Key switch
+    {
+        SongSort.Title or SongSort.Artist => Order.Descending ? "Z to A" : "A to Z",
+        SongSort.Duration => Order.Descending ? "Longest first" : "Shortest first",
+        _ => Order.Descending ? "Newest first" : "Oldest first"
+    };
+
+    private void Open() { _error = ""; _open = true; }
+    private void Close() => _open = false;
+    private Task Choose(SongSort key)
+    {
+        if (key != Order.Key) return Save(new(key, key is SongSort.RecentlyPlayed or SongSort.DateAdded or SongSort.FavoriteDate));
+        Close();
+        return Task.CompletedTask;
+    }
+    private Task Reverse() => Save(Order with { Descending = !Order.Descending });
+    private async Task Save(LibraryOrder value)
+    {
+        if (_saving) return;
+        var view = View;
+        _saving = true;
+        try
+        {
+            await Library.SaveOrderAsync(view, value);
+            if (view != View) return;
+            await Changed.InvokeAsync(value);
+            _error = "";
+            Close();
+        }
+        catch (Exception ex) { _error = $"Could not save sort order. {ex.Message}"; }
+        finally { _saving = false; }
+    }
+}

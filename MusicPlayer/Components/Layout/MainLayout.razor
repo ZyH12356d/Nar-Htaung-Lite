@@ -30,7 +30,36 @@ else
 </div>
 }
 
+@if (_minimizeApp is not null)
+{
+    <AppDialog CssClass="minimize-dialog" HeadingIcon="headphones" Title="Keep the music going?" Eyebrow="NAR HTAUNG LITE"
+               DescriptionId="minimize-description" CloseOnBackdrop="true" OnClose="StayHere">
+        <p id="minimize-description" class="minimize-description">@(PlayerService.IsPlaying
+            ? "Your music will keep playing in the background."
+            : PlayerService.CurrentSong is null ? "Minimize the app and return to your library anytime." : "Your music will stay paused when you minimize the app.")</p>
+        <div class="minimize-actions">
+            <button class="button button-secondary" type="button" autofocus @onclick="StayHere">Stay here</button>
+            <button class="button button-primary" type="button" @onclick="ConfirmMinimize">Minimize</button>
+        </div>
+    </AppDialog>
+}
+
 @code {
+    private Action? _minimizeApp;
+    private Action? _afterMinimizeRender;
+    private void ShowMinimizePrompt(Action minimize) => _ = InvokeAsync(() =>
+    {
+        _minimizeApp ??= minimize;
+        StateHasChanged();
+    });
+    private void StayHere() => _minimizeApp = null;
+    private void ConfirmMinimize()
+    {
+        // Close the dialog in the WebView before the host backgrounds the window.
+        _afterMinimizeRender = _minimizeApp;
+        _minimizeApp = null;
+    }
+
     private bool _dark = true;
     private bool _starting = true;
     private string? _startupError;
@@ -52,6 +81,8 @@ else
         NavigationManager.LocationChanged += LocationChanged;
         NavigationService.NavigateToHomeRequested += NavigateHome;
         NavigationService.CollapsePlayerRequested += CollapsePlayer;
+        NavigationService.DismissLayerRequested += DismissLayer;
+        NavigationService.MinimizePromptRequested += ShowMinimizePrompt;
         PlayerService.PropertyChanged += PlayerChanged;
         Sharing.Changed += SharingChanged;
         NavigationService.CurrentPage = NavigationManager.ToBaseRelativePath(NavigationManager.Uri);
@@ -65,6 +96,9 @@ else
     }
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        var minimize = _afterMinimizeRender;
+        _afterMinimizeRender = null;
+        minimize?.Invoke();
         if (firstRender)
         {
             var theme = await JSRuntime.InvokeAsync<string?>("localStorage.getItem", "theme");
@@ -79,23 +113,35 @@ else
     }
     private void LocationChanged(object? sender, LocationChangedEventArgs e)
     {
+        StayHere();
         NavigationService.CurrentPage = NavigationManager.ToBaseRelativePath(e.Location);
         PlayerService.IsPlayerExpanded = false;
         _ = InvokeAsync(StateHasChanged);
     }
     private void NavigateHome() => _ = InvokeAsync(() => NavigationManager.NavigateTo("/"));
     private void CollapsePlayer() => _ = InvokeAsync(() => { PlayerService.IsPlayerExpanded = false; });
+    private async Task<bool> DismissLayer()
+    {
+        var dismissed = false;
+        try { await InvokeAsync(async () => { dismissed = await JSRuntime.InvokeAsync<bool>("nhlUI.dismissTopLayer"); }); }
+        catch (JSDisconnectedException) { }
+        return dismissed;
+    }
     private void SharingChanged() => _ = InvokeAsync(StateHasChanged);
     private void PlayerChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
         NavigationService.IsPlayerExpanded = PlayerService.IsPlayerExpanded;
-        if (e.PropertyName is nameof(PlayerService.CurrentSong) or nameof(PlayerService.IsPlayerExpanded)) _ = InvokeAsync(StateHasChanged);
+        if (e.PropertyName is nameof(PlayerService.CurrentSong) or nameof(PlayerService.IsPlayerExpanded) ||
+            (_minimizeApp is not null && e.PropertyName == nameof(PlayerService.IsPlaying)))
+            _ = InvokeAsync(StateHasChanged);
     }
     public void Dispose()
     {
         NavigationManager.LocationChanged -= LocationChanged;
         NavigationService.NavigateToHomeRequested -= NavigateHome;
         NavigationService.CollapsePlayerRequested -= CollapsePlayer;
+        NavigationService.DismissLayerRequested -= DismissLayer;
+        NavigationService.MinimizePromptRequested -= ShowMinimizePrompt;
         PlayerService.PropertyChanged -= PlayerChanged;
         Sharing.Changed -= SharingChanged;
     }

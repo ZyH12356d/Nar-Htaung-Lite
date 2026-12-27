@@ -15,7 +15,7 @@
         </div>
         @if (Item.IsPending)
         {
-            <div class="download-progress-row"><div class="download-progress @(Item.Status is DownloadStatus.Processing or DownloadStatus.Saving ? "indeterminate" : "")" role="progressbar" aria-label="Download progress for @Item.Title" aria-valuemin="0" aria-valuemax="100" aria-valuenow="@((int)Item.Progress)"><span style="width: @CssPercent(Item.Progress)%"></span></div><span>@(Item.Status is DownloadStatus.Downloading or DownloadStatus.Paused ? $"{Item.Progress:0}%" : Item.Status == DownloadStatus.Waiting ? "Queued" : Item.Status == DownloadStatus.Saving ? "Saving" : "Preparing")</span></div>
+            <div class="download-progress-row"><div class="download-progress @(Item.Status is DownloadStatus.Processing or DownloadStatus.Saving ? "indeterminate" : "")" role="progressbar" aria-label="Download progress for @Item.Title" aria-valuemin="0" aria-valuemax="100" aria-valuenow="@(Item.Status is DownloadStatus.Processing or DownloadStatus.Saving ? (int?)null : (int)Item.Progress)"><span style="--progress:@CssPercent(Item.Progress)%"></span></div><span>@(Item.Status is DownloadStatus.Downloading or DownloadStatus.Paused ? $"{Item.Progress:0}%" : Item.Status == DownloadStatus.Waiting ? "Queued" : Item.Status == DownloadStatus.Saving ? "Saving" : "Preparing")</span></div>
         }
         @if (Item.CanCancel)
         {

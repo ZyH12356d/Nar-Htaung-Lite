@@ -156,7 +156,7 @@ internal static class LocalMusicRegression
         using var upgraded = Open(test.AppRoot);
         using var check = upgraded.CreateCommand();
         check.CommandText = "PRAGMA user_version";
-        Check((long)check.ExecuteScalar()! == 2, "The local audio schema upgrade was not recorded.");
+        Check((long)check.ExecuteScalar()! == 3, "The local audio schema upgrade was not recorded.");
     }
 
     private static string Snapshot(LibraryService library) => string.Join('|', library.Songs.Select(s => s.Id + s.FilePath).Order()) + ";" + string.Join('|', library.Collections.Select(c => c.Id + ":" + string.Join(',', c.SongPaths.Order())).Order());

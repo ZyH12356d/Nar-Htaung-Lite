@@ -32,12 +32,13 @@ public sealed partial class LibraryDatabase
             }
             // Preserve stable identities, artwork and manual memberships on repeated scans.
             Execute(db, transaction, """
-                INSERT INTO Songs(Id,Title,Author,FilePath,VideoId,AddedAtUtcTicks,ThumbnailUrl,ThumbnailPath,ThumbnailRevision,IsLocal,LocalFolderKey)
-                VALUES($id,$title,$author,$source,'',$date,'','',0,1,$folder)
-                ON CONFLICT(FilePath) DO UPDATE SET Title=excluded.Title,Author=excluded.Author,LocalFolderKey=excluded.LocalFolderKey
+                INSERT INTO Songs(Id,Title,Author,FilePath,VideoId,AddedAtUtcTicks,ThumbnailUrl,ThumbnailPath,ThumbnailRevision,IsLocal,LocalFolderKey,DurationMs)
+                VALUES($id,$title,$author,$source,'',$date,'','',0,1,$folder,$ms)
+                ON CONFLICT(FilePath) DO UPDATE SET Title=excluded.Title,Author=excluded.Author,LocalFolderKey=excluded.LocalFolderKey,
+                    DurationMs=CASE WHEN excluded.DurationMs>0 THEN excluded.DurationMs ELSE Songs.DurationMs END
                 WHERE Songs.IsLocal=1
                 """, ("$id", Guid.NewGuid().ToString("N")), ("$title", track.Title), ("$author", track.Author),
-                ("$source", track.Source), ("$date", track.AddedAtUtcTicks > 0 ? track.AddedAtUtcTicks : DateTime.UtcNow.Ticks), ("$folder", track.FolderKey));
+                ("$source", track.Source), ("$ms", track.DurationMs), ("$date", track.AddedAtUtcTicks > 0 ? track.AddedAtUtcTicks : DateTime.UtcNow.Ticks), ("$folder", track.FolderKey));
             Execute(db, transaction, "INSERT INTO LocalScanPaths(Path) VALUES($source)", ("$source", track.Source));
             Execute(db, transaction, """
                 INSERT OR IGNORE INTO CollectionSongs(CollectionId,SongId,IsAutomatic)

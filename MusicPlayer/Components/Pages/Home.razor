@@ -25,14 +25,37 @@
     }
     else
     {
-        <div class="library-summary"><span><AppIcon Name="offline" Size="16" />@LibraryService.Songs.Count tracks, ready offline</span><button class="button button-primary small-button" @onclick="ShuffleAll"><AppIcon Name="shuffle" Size="17" />Shuffle</button></div>
+        <div class="library-summary"><span><AppIcon Name="offline" Size="16" />@LibraryService.Songs.Count tracks, ready offline</span><button class="button button-primary small-button" data-opens-player @onclick="ShuffleAll"><AppIcon Name="shuffle" Size="17" />Shuffle</button></div>
         <CollectionShelf />
+        @foreach (var source in new[] { ListeningLibrary.Favorites, ListeningLibrary.Recent })
+        {
+            var songs = LibraryService.GetCollectionSongs(source).Take(6).ToList();
+            <section class="listening-shelf">
+                <div class="section-heading"><h2>@ListeningLibrary.Name(source)</h2><a class="text-button" href="@($"/album/{source}")" aria-label="@($"View all {ListeningLibrary.Name(source)}")">View all</a></div>
+                @if (songs.Count == 0)
+                {
+                    <p class="muted">@(source == ListeningLibrary.Favorites ? "Tap a heart to save a favorite." : "Songs appear here after ten seconds of listening.")</p>
+                }
+                else
+                {
+                    <div class="cover-carousel">
+                        @foreach (var track in songs)
+                        {
+                            <button class="album-card" data-opens-player @onclick="() => PlayShelf(source, track)">
+                                <span class="album-card-art"><TrackArtwork Source="@track.ArtworkSource" Title="@track.Title" /></span>
+                                <strong>@track.Title</strong><span>@track.Author</span>
+                            </button>
+                        }
+                    </div>
+                }
+            </section>
+        }
         <section class="recent-section" aria-labelledby="recent-title">
             <div class="section-heading"><h2 id="recent-title">Fresh in your library</h2><span class="muted">Recently saved</span></div>
             <div class="cover-carousel">
                 @foreach (var song in LibraryService.Songs.Take(6))
                 {
-                    <button class="album-card" @onclick="() => PlayAndExpand(song)">
+                    <button class="album-card" data-opens-player @onclick="() => PlayShelf(null, song)">
                         <span class="album-card-art"><TrackArtwork Source="@song.ArtworkSource" Title="@song.Title" /><span class="card-play"><AppIcon Name="play" Size="20" /></span></span>
                         <strong>@song.Title</strong><span>@song.Author</span>
                     </button>
@@ -42,13 +65,14 @@
         <section aria-labelledby="tracks-title">
             <div class="section-heading"><h2 id="tracks-title">All tracks <span class="count-label">@LibraryService.Songs.Count</span></h2>@if (!_selectingSongs) { <button class="text-button" @onclick="() => _selectingSongs = true">Select tracks</button> }</div>
             <label class="search-field library-filter"><AppIcon Name="search" Size="19" /><input type="search" aria-label="Filter your library" placeholder="Find something in your library" @bind="Filter" @bind:event="oninput" /></label>
+            <LibrarySort View="home" Order="_order" Changed="SortChanged" />
             @if (_selectingSongs)
             {
                 <SelectionToolbar Count="_selectedSongIds.Count" Total="FilteredSongs.Count" AllSelected="@(FilteredSongs.Count > 0 && _selectedSongIds.Count == FilteredSongs.Count)" Busy="_deleting" OnToggleAll="ToggleAllSongs" OnDelete="AskDeleteSelected" OnCancel="CancelSelection" />
             }
             <div class="track-list virtual-track-list">
                 <Virtualize Items="FilteredSongs" Context="song" ItemSize="71" OverscanCount="4">
-                    <TrackRow @key="song.FilePath" Song="song" Active="@(PlayerService.CurrentSong?.FilePath == song.FilePath)" Playing="PlayerService.IsPlaying" OnPlay="PlayAndExpand" OnDelete="AskDelete" Selecting="_selectingSongs" Selected="@_selectedSongIds.Contains(song.Id)" OnToggleSelection="ToggleSong" Busy="_deleting" />
+                    <TrackRow LibraryActions="true" @key="song.FilePath" Song="song" Active="@(PlayerService.CurrentSong?.FilePath == song.FilePath)" Playing="PlayerService.IsPlaying" OnPlay="PlayAndExpand" OnDelete="AskDelete" Selecting="_selectingSongs" Selected="@_selectedSongIds.Contains(song.Id)" OnToggleSelection="ToggleSong" Busy="_deleting" />
                 </Virtualize>
             </div>
             @if (!FilteredSongs.Any()) { <p class="inline-empty">No tracks match “@_filter”.</p> }

@@ -12,6 +12,10 @@ public class LibraryService
 {
     public ObservableCollection<Song> Songs { get; } = new(Fixtures.Songs());
     public ObservableCollection<MusicCollection> Collections { get; } = new();
+    private readonly Dictionary<string, LibraryOrder> _orders = new();
+    public Task<LibraryOrder> ReadOrderAsync(string view) => Task.FromResult(_orders.GetValueOrDefault(view, LibraryOrder.Default(view)));
+    public Task SaveOrderAsync(string view, LibraryOrder order) { _orders[view] = order; return Task.CompletedTask; }
+    public Task ToggleFavoriteAsync(Song song) { song.FavoriteAt = song.FavoriteAt > 0 ? 0 : DateTime.UtcNow.Ticks; LibraryUpdated?.Invoke(); return Task.CompletedTask; }
     public string CollectionError => "";
     public event Action? LibraryUpdated;
     public LibraryService()
@@ -48,7 +52,7 @@ public class LibraryService
         LibraryUpdated?.Invoke();
         return Task.CompletedTask;
     }
-    public IEnumerable<Song> GetCollectionSongs(string? id) => id is null ? Songs : Songs.Where(s => Collections.FirstOrDefault(c => c.Id == id)?.SongPaths.Contains(s.FilePath) == true);
+    public IEnumerable<Song> GetCollectionSongs(string? id) => id is null ? Songs : ListeningLibrary.IsBuiltIn(id) ? ListeningLibrary.Tracks(Songs, id) : Songs.Where(s => Collections.FirstOrDefault(c => c.Id == id)?.SongPaths.Contains(s.FilePath) == true);
     public Task<MusicCollection> CreateCollectionAsync(string name, IEnumerable<string> paths)
     {
         name = name.Trim();
@@ -90,25 +94,28 @@ public class PlayerService : INotifyPropertyChanged, IDisposable
     public string PlaybackError => "";
     private readonly LibraryService _library;
     private Song? _song;
-    private bool _playing = true, _shuffle, _repeat, _expanded;
+    private bool _playing = true, _expanded;
+    private readonly PlaybackQueue _queue = new();
     private double _position = 62;
     public IReadOnlyList<Song> Playlist { get; private set; } = Array.Empty<Song>();
     public string? ActiveCollectionId { get; private set; }
-    public string ActiveCollectionName => ActiveCollectionId is null ? "All music" : _library.Collections.FirstOrDefault(c => c.Id == ActiveCollectionId)?.Name ?? "Collection";
+    public string ActiveCollectionName => ActiveCollectionId is null ? "All music" : ListeningLibrary.IsBuiltIn(ActiveCollectionId) ? ListeningLibrary.Name(ActiveCollectionId) : _library.Collections.FirstOrDefault(c => c.Id == ActiveCollectionId)?.Name ?? "Collection";
     public Song? CurrentSong { get => _song; private set { _song = value; Changed(); } }
     public bool IsPlaying { get => _playing; set { _playing = value; Changed(); } }
-    public bool IsShuffle { get => _shuffle; set { _shuffle = value; Changed(); } }
-    public bool IsRepeat { get => _repeat; set { _repeat = value; Changed(); } }
+    public bool IsShuffle => _queue.Shuffle;
+    public RepeatMode Repeat => _queue.Repeat;
+    public IReadOnlyList<PlaybackEntry> Upcoming => _queue.Upcoming;
+    public bool CanSeek => true;
     public bool IsPlayerExpanded { get => _expanded; set { _expanded = value; Changed(); } }
     public double Duration => 243;
     public double CurrentPosition { get => _position; private set { _position = value; Changed(); } }
     public event PropertyChangedEventHandler? PropertyChanged;
-    public PlayerService(LibraryService library) { _library = library; ReplaceQueue(); _song = Playlist.FirstOrDefault(); library.LibraryUpdated += LibraryChanged; }
+    public PlayerService(LibraryService library) { _library = library; ReplaceQueue(); _song = Playlist.FirstOrDefault(); _queue.Start(Playlist, _song, false); library.LibraryUpdated += LibraryChanged; }
     public Task InitializeAsync() => Task.CompletedTask;
     private void Changed([CallerMemberName] string? name = null) => PropertyChanged?.Invoke(this, new(name));
     private void ReplaceQueue()
     {
-        if (ActiveCollectionId is not null && !_library.Collections.Any(c => c.Id == ActiveCollectionId)) ActiveCollectionId = null;
+        if (ActiveCollectionId is not null && !ListeningLibrary.IsBuiltIn(ActiveCollectionId) && !_library.Collections.Any(c => c.Id == ActiveCollectionId)) ActiveCollectionId = null;
         Playlist = _library.GetCollectionSongs(ActiveCollectionId).ToList().AsReadOnly();
         Changed(nameof(Playlist)); Changed(nameof(ActiveCollectionId)); Changed(nameof(ActiveCollectionName));
     }
@@ -119,12 +126,15 @@ public class PlayerService : INotifyPropertyChanged, IDisposable
         CurrentSong = Playlist.FirstOrDefault(); CurrentPosition = 0;
         if (CurrentSong is null) { IsPlaying = false; IsPlayerExpanded = false; }
     }
-    private void LibraryChanged() { ReplaceQueue(); Reconcile(false); }
-    public Task SelectCollectionAsync(string? id) { ActiveCollectionId = id; ReplaceQueue(); Reconcile(true); return Task.CompletedTask; }
-    public Task PlayFromCollectionAsync(string? id, Song? song = null, bool shuffle = false)
+    private void LibraryChanged() { ReplaceQueue(); _queue.Reconcile(Playlist, _library.Songs); Reconcile(false); Changed(nameof(Upcoming)); }
+    public Task SelectCollectionAsync(string? id) { ActiveCollectionId = id; ReplaceQueue(); Reconcile(true); _queue.Start(Playlist, CurrentSong, IsShuffle); Changed(nameof(Upcoming)); return Task.CompletedTask; }
+    public Task PlayFromCollectionAsync(string? id, Song? song = null, bool shuffle = false, LibraryOrder? order = null, string? filter = null)
     {
-        ActiveCollectionId = id; IsShuffle = shuffle; ReplaceQueue();
+        ActiveCollectionId = id; ReplaceQueue();
+        if (!string.IsNullOrEmpty(filter)) Playlist = Playlist.Where(s => s.Matches(filter)).ToArray();
+        if (order is { } sort) Playlist = sort.Apply(Playlist).ToArray();
         var selected = song is not null ? Playlist.FirstOrDefault(s => s.FilePath == song.FilePath) : Playlist.Count == 0 ? null : Playlist[shuffle ? Random.Shared.Next(Playlist.Count) : 0];
+        _queue.Start(Playlist, selected, shuffle); Changed(nameof(IsShuffle)); Changed(nameof(Upcoming));
         if (selected is null) { Reconcile(true); return Task.CompletedTask; }
         return PlaySong(selected);
     }
@@ -135,19 +145,26 @@ public class PlayerService : INotifyPropertyChanged, IDisposable
         return Task.CompletedTask;
     }
     public Task TogglePlayPause() { if (CurrentSong is not null) IsPlaying = !IsPlaying; return Task.CompletedTask; }
-    public Task ToggleShuffle() { IsShuffle = !IsShuffle; return Task.CompletedTask; }
-    public Task PlayNext()
+    public Task EnqueueAsync(Song song, bool next)
     {
-        if (Playlist.Count == 0) return Task.CompletedTask;
-        var index = Playlist.ToList().FindIndex(s => s.FilePath == CurrentSong?.FilePath);
-        var choices = Playlist.Where(s => s.FilePath != CurrentSong?.FilePath).ToList();
-        return PlaySong(IsShuffle && choices.Count > 0 ? choices[Random.Shared.Next(choices.Count)] : Playlist[(index + 1) % Playlist.Count]);
+        _queue.Enqueue(song, next);
+        CurrentSong ??= _queue.Current?.Song;
+        Changed(nameof(Upcoming));
+        return Task.CompletedTask;
     }
-    public Task PlayPrevious()
+    public Task MoveUpcoming(Guid id, Guid to) { _queue.Move(id,to); Changed(nameof(Upcoming)); return Task.CompletedTask; }
+    public Task RemoveUpcoming(Guid id) { _queue.Remove(id); Changed(nameof(Upcoming)); return Task.CompletedTask; }
+    public Task ClearUpcoming() { _queue.ClearUpcoming(); Changed(nameof(Upcoming)); return Task.CompletedTask; }
+    public Task ToggleShuffle() { _queue.ToggleShuffle(); Changed(nameof(IsShuffle)); Changed(nameof(Upcoming)); return Task.CompletedTask; }
+    public Task CycleRepeat() { _queue.CycleRepeat(); Changed(nameof(Repeat)); Changed(nameof(Upcoming)); return Task.CompletedTask; }
+    public Task PlayNext() => PlayEntry(_queue.Advance());
+    public Task PlayPrevious() => PlayEntry(_queue.Previous());
+    public Task PlayUpcoming(PlaybackEntry entry) => PlayEntry(_queue.Advance(entry));
+    private Task PlayEntry(Song? song)
     {
-        if (Playlist.Count == 0) return Task.CompletedTask;
-        var index = Playlist.ToList().FindIndex(s => s.FilePath == CurrentSong?.FilePath);
-        return PlaySong(Playlist[index < 0 ? 0 : (index - 1 + Playlist.Count) % Playlist.Count]);
+        Changed(nameof(Upcoming));
+        if (song is not null) { CurrentSong = song; IsPlaying = true; CurrentPosition = 0; }
+        return Task.CompletedTask;
     }
     public void Seek(double value) => CurrentPosition = value;
     public void Dispose() => _library.LibraryUpdated -= LibraryChanged;

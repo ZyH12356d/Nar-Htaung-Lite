@@ -21,8 +21,10 @@ Collection sharing uses fixtures in the preview host. In the Collection tab,
 press and hold a collection or tap its three-dot button to open Share collection and
 Delete collection. An ordinary tap still opens the collection, and swiping scrolls the
 list. The share dialog uses the selected collection. The Shared tab (`/sharing`) opens
-code management. `/login` and `/register` accept sample details only. Registration checks
-matching passwords. Signing in from Share returns to the selected collection's share dialog.
+code management. From Sign in, follow Create account and check for Display name and
+Confirm password. Follow Sign in to return to the two-field form, then use Back to
+reopen registration. Both forms accept sample details. Registration checks matching
+passwords. Starting either form from Share returns to the selected collection's share dialog.
 No real account is created, passwords are not retained, and all sharing state resets
 when the app session ends (or the browser preview is reloaded).
 

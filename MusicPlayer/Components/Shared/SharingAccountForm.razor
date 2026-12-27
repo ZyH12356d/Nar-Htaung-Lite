@@ -1,5 +1,3 @@
-@page "/login"
-@page "/register"
 @using MusicPlayer.Services
 @inject SharingService Sharing
 @inject NavigationManager Navigation
@@ -23,7 +21,7 @@
         }
         else
         {
-            <form @key="Registering" @ref="_form" class="account-form" method="post" @onsubmit="Continue" @onsubmit:preventDefault="true">
+            <form @ref="_form" class="account-form" method="post" @onsubmit="Continue" @onsubmit:preventDefault="true">
                 @if (Registering)
                 {
                     <div><label class="field-label" for="account-name">Display name</label><input id="account-name" name="displayName" class="collection-name-input" autocomplete="nickname" maxlength="60" required /></div>
@@ -45,21 +43,14 @@
 </section>
 
 @code {
-    [SupplyParameterFromQuery(Name = "collection")] public string? CollectionId { get; set; }
+    [Parameter] public bool Registering { get; set; }
+    [Parameter] public string? CollectionId { get; set; }
     private ElementReference _form;
     private string _error = "";
-    private bool? _previousMode;
     private bool _submitting;
-    private bool Registering => Navigation.ToBaseRelativePath(Navigation.Uri).Split('?')[0] == "register";
     private string Query => string.IsNullOrEmpty(CollectionId) ? "" : "?collection=" + Uri.EscapeDataString(CollectionId);
     private string ReturnPath => string.IsNullOrEmpty(CollectionId) ? "/sharing" : "/album?share=" + Uri.EscapeDataString(CollectionId);
     private string SwitchPath => (Registering ? "/login" : "/register") + Query;
-    protected override void OnParametersSet()
-    {
-        if (_previousMode == Registering) return;
-        _previousMode = Registering;
-        _error = "";
-    }
     private async Task Continue()
     {
         if (_submitting) return;

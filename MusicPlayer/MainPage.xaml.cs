@@ -22,37 +22,21 @@ namespace MusicPlayer
 
         protected override bool OnBackButtonPressed()
         {
-            if (_navigationService.IsPlayerExpanded)
-            {
-                _navigationService.RequestCollapsePlayer();
-                return true;
-            }
-            if (string.IsNullOrEmpty(_navigationService.CurrentPage) || _navigationService.CurrentPage == "/" || _navigationService.CurrentPage == "index.html")
-            {
-                // On Home page, ask to quit
-                _ = CheckQuitAsync();
-                return true; // Handle it here
-            }
-            else
-            {
-                // Go to Home page via Blazor navigation event
-                _navigationService.RequestNavigateToHome();
-                return true;
-            }
+            _ = _navigationService.HandleBackAsync(() => MainThread.BeginInvokeOnMainThread(MinimizeApp));
+            return true;
         }
 
-        private async Task CheckQuitAsync()
+        private void MinimizeApp()
         {
-            bool answer = await DisplayAlertAsync("Keep the music going?", "Minimize the app and continue listening in the background.", "Minimize", "Stay here");
-            if (answer)
-            {
 #if ANDROID
-                var activity = Platform.CurrentActivity;
-                activity?.MoveTaskToBack(true);
+            Platform.CurrentActivity?.MoveTaskToBack(true);
+#elif WINDOWS
+            if (Window?.Handler?.PlatformView is Microsoft.UI.Xaml.Window window &&
+                window.AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter presenter)
+                presenter.Minimize();
 #else
-                Application.Current?.Quit();
+            Application.Current?.Quit();
 #endif
-            }
         }
     }
 }
